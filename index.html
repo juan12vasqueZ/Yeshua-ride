@@ -1,121 +1,85 @@
 
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yeshua Ride</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-body {
-  background: #101827;
-  color: white;
-  font-family: Arial, sans-serif;
-  padding: 20px;
-}
-main {
-  max-width: 450px;
-  margin: auto;
-}
-h1 {
-  color: gold;
-  text-align: center;
-}
-p {
-  text-align: center;
-}
-input, select, button {
-  width: 100%;
-  padding: 15px;
-  margin: 10px 0;
-  border-radius: 10px;
-  border: none;
-  box-sizing: border-box;
-  font-size: 16px;
-}
-button {
-  background: gold;
-  color: black;
-  font-weight: bold;
-}
-.gps {
-  background: #2563eb;
-  color: white;
-}
-#estado {
-  font-size: 14px;
-  color: #a7f3d0;
-}
+body{background:#101827;color:white;font-family:Arial;padding:20px}
+main{max-width:450px;margin:auto}
+h1{color:gold;text-align:center}
+p{text-align:center}
+input,select,button{width:100%;padding:15px;margin:8px 0;border:0;border-radius:10px;box-sizing:border-box;font-size:16px}
+button{background:gold;color:black;font-weight:bold}
+#mapa{height:320px;border-radius:15px;background:#ddd}
+.azul{background:#2563eb;color:white}
+#estado{color:#a7f3d0}
 </style>
 </head>
 <body>
 <main>
 <h1>🚘 YESHUA RIDE</h1>
 <p>Tu destino, nuestro compromiso.</p>
-<p>Aplicación en modo de prueba</p>
-
+<p>Modo de prueba - Versión 3</p>
+<div id="mapa"></div>
+<button class="azul" onclick="gps()">📍 USAR MI UBICACIÓN</button>
+<button onclick="modo='recogida';mensaje('Selecciona la recogida en el mapa')">Elegir recogida</button>
+<button onclick="modo='destino';mensaje('Selecciona el destino en el mapa')">Elegir destino</button>
+<p id="estado">Selecciona tu ubicación</p>
 <h2>Solicita tu viaje</h2>
-
-<form onsubmit="event.preventDefault(); alert('Solicitud de prueba. No se ha enviado ningún viaje.');">
-
+<form onsubmit="event.preventDefault();alert('Solicitud de prueba. No enviada.');">
 <input placeholder="Nombre completo" required>
-
 <input type="tel" placeholder="Número de teléfono" required>
-
 <input id="recogida" placeholder="Dirección de recogida" required>
-
-<button type="button" class="gps" onclick="ubicacion()">
-📍 USAR MI UBICACIÓN ACTUAL
-</button>
-
-<p id="estado"></p>
-
-<input placeholder="Dirección de destino" required>
-
+<input id="destino" placeholder="Dirección de destino" required>
 <label>Forma de pago</label>
 <select>
 <option>Efectivo</option>
 <option>Tarjeta</option>
 </select>
-
-<button type="submit">SOLICITAR VIAJE</button>
-
+<button>SOLICITAR VIAJE</button>
 </form>
-
-<p>Viaja cómodo y seguro.</p>
 <p>© Yeshua Ride</p>
 </main>
-
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-function ubicacion() {
-  const estado = document.getElementById("estado");
-
-  if (!navigator.geolocation) {
-    estado.textContent = "GPS no disponible.";
-    return;
-  }
-
-  estado.textContent = "Buscando tu ubicación...";
-
-  navigator.geolocation.getCurrentPosition(
-    function(posicion) {
-      const lat = posicion.coords.latitude;
-      const lon = posicion.coords.longitude;
-
-      document.getElementById("recogida").value =
-        lat.toFixed(6) + ", " + lon.toFixed(6);
-
-      estado.textContent = "✓ Ubicación encontrada.";
-    },
-    function() {
-      estado.textContent =
-        "No se pudo obtener la ubicación. Revisa los permisos o escribe tu dirección.";
-    },
-    {
-      enableHighAccuracy: true,
-      timeout: 15000
-    }
-  );
+let modo='recogida';
+let puntos={};
+function mensaje(t){
+document.getElementById('estado').textContent=t;
+}
+if(typeof L==='undefined'){
+mensaje('No se pudo cargar el mapa.');
+}else{
+const mapa=L.map('mapa').setView([39.2904,-76.6122],12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+maxZoom:19
+}).addTo(mapa);
+function marcar(lat,lon,tipo){
+if(puntos[tipo])mapa.removeLayer(puntos[tipo]);
+puntos[tipo]=L.marker([lat,lon]).addTo(mapa).bindPopup(tipo).openPopup();
+document.getElementById(tipo).value=lat.toFixed(6)+', '+lon.toFixed(6);
+mensaje('✓ '+tipo+' seleccionado');
+}
+mapa.on('click',e=>marcar(e.latlng.lat,e.latlng.lng,modo));
+window.gps=function(){
+if(!navigator.geolocation){
+mensaje('GPS no disponible');
+return;
+}
+mensaje('Buscando ubicación...');
+navigator.geolocation.getCurrentPosition(p=>{
+let lat=p.coords.latitude;
+let lon=p.coords.longitude;
+mapa.setView([lat,lon],16);
+marcar(lat,lon,'recogida');
+},()=>mensaje('No se pudo obtener la ubicación'),{
+enableHighAccuracy:true,timeout:15000
+});
+};
 }
 </script>
 </body>
