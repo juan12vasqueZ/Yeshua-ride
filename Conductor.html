@@ -110,7 +110,10 @@ el("estado").textContent="Ingresa tus datos";
 }
 });
 
-el("salir").onclick=()=>signOut(auth);
+el("salir").onclick=()=>{
+  detenerGPS();
+  signOut(auth);
+};
 
 el("disponible").onclick=()=>{
 disponible=!disponible;
@@ -132,6 +135,9 @@ return;
 
 datos.forEach(v=>{
 const d=v.data();
+  if (d.estado === "cancelado" && v.id === gpsViajeId) {
+  detenerGPS();
+}
 const tarjeta=document.createElement("div");
 tarjeta.className="tarjeta";
 
@@ -160,6 +166,9 @@ try{
 await updateDoc(doc(db,"viajes",v.id),{
 estado:accion==="Aceptar"?"aceptado":"rechazado"
 });
+  if (accion === "Aceptar") {
+  iniciarGPS(v.id);
+}
 }catch(error){
 el("estado").textContent="No se pudo actualizar el viaje.";
 }
@@ -184,6 +193,9 @@ if (pasos[d.estado]) {
       await updateDoc(doc(db, "viajes", v.id), {
         estado: siguiente
       });
+      if (siguiente === "finalizado") {
+  detenerGPS();
+}
     } catch (error) {
       alert("No se pudo actualizar el viaje");
     }
@@ -198,6 +210,49 @@ lista.appendChild(tarjeta);
 },()=>{
 el("estado").textContent="Error al consultar solicitudes.";
 });
+}
+  let gpsId = null;
+let gpsViajeId = null;
+
+function iniciarGPS(viajeId) {
+  if (!navigator.geolocation) {
+    alert("GPS no disponible");
+    return;
+  }
+
+  detenerGPS();
+  gpsViajeId = viajeId;
+
+  gpsId = navigator.geolocation.watchPosition(
+    async (posicion) => {
+      if (gpsViajeId !== viajeId || !auth.currentUser) {
+        return;
+      }
+
+      try {
+        await updateDoc(doc(db, "viajes", viajeId), {
+          conductorLat: posicion.coords.latitude,
+          conductorLng: posicion.coords.longitude
+        });
+      } catch (error) {
+        console.error(error);
+        detenerGPS();
+      }
+    },
+    (error) => {
+      alert("Permite el acceso a tu ubicación");
+      detenerGPS();
+    },
+    { enableHighAccuracy: true }
+  );
+}
+
+function detenerGPS() {
+  gpsViajeId = null;
+  if (gpsId !== null) {
+    navigator.geolocation.clearWatch(gpsId);
+    gpsId = null;
+  }
 }
 </script>
 </body>
