@@ -167,8 +167,33 @@ el("estado").textContent="No se pudo actualizar el viaje.";
 tarjeta.appendChild(boton);
 });
 }
+const pasos = {
+  aceptado: ["HE LLEGADO", "llegado"],
+  llegado: ["INICIAR VIAJE", "iniciado"],
+  iniciado: ["FINALIZAR VIAJE", "finalizado"]
+};
+
+if (pasos[d.estado]) {
+  const [texto, siguiente] = pasos[d.estado];
+  const boton = document.createElement("button");
+  boton.textContent = texto;
+  boton.className = "verde";
+
+  boton.onclick = async () => {
+    try {
+      await updateDoc(doc(db, "viajes", v.id), {
+        estado: siguiente
+      });
+    } catch (error) {
+      alert("No se pudo actualizar el viaje");
+    }
+  };
+
+  tarjeta.appendChild(boton);
+}
 
 lista.appendChild(tarjeta);
+  
 });
 },()=>{
 el("estado").textContent="Error al consultar solicitudes.";
