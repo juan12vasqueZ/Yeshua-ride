@@ -43,6 +43,7 @@ button{background:gold;color:black;font-weight:bold}
 <div id="estadoViaje" style="display:none; background:#223044; padding:20px; border-radius:15px; margin:20px 0; text-align:center;">
   <h2 style="color:#22c55e;">🚘 Estado de tu viaje</h2>
   <p id="mensajeViaje">Esperando conductor...</p>
+  <button type="button" id="nuevoViaje" style="display:none;">🚘 NUEVO VIAJE</button>
 </div><h2>Solicita tu viaje</h2>
 <form id="formularioViaje">
 <input id="nombre" placeholder="Nombre completo" required>
@@ -289,6 +290,13 @@ function mostrarEstadoViaje(estado) {
   };
 
     mensaje.textContent = estados[estado] || estado;
+  const nuevo = document.getElementById("nuevoViaje");
+nuevo.style.display = estado === "finalizado" ? "block" : "none";
+
+nuevo.onclick = () => {
+  localStorage.removeItem("viajeActivo");
+  location.reload();
+};
 }
 </script>
 </body>
