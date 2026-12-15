@@ -181,7 +181,7 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const firebaseConfig = {
@@ -235,7 +235,7 @@ formulario.addEventListener("submit", async (e) => {
       estado: "pendiente",
       fecha: serverTimestamp()
     });
-
+localStorage.setItem("viajeActivo", viajeRef.id);
     alert("Solicitud enviada al conductor correctamente.");
 const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
   if (doc.exists() && doc.data().estado === "aceptado") {
@@ -252,7 +252,35 @@ const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
     boton.textContent = "SOLICITAR VIAJE";
   }
 });
+async function recuperarViaje() {
+  await auth.authStateReady();
 
+  const viajeId = localStorage.getItem("viajeActivo");
+
+  if (!viajeId || !auth.currentUser) return;
+
+  onSnapshot(doc(db, "viajes", viajeId), (datos) => {
+    if (!datos.exists()) return;
+
+    const estado = datos.data().estado;
+
+    if (estado === "pendiente") {
+      alert("Esperando conductor...");
+    }
+
+    if (estado === "aceptado") {
+      alert("¡Tu viaje ha sido aceptado!");
+    }
+
+    if (estado === "rechazado") {
+      alert("Tu viaje ha sido rechazado.");
+    }
+  }, (error) => {
+    console.error("Error de seguimiento:", error);
+  });
+}
+
+recuperarViaje();
 </script>
 </body>
 </html>
