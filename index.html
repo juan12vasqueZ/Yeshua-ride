@@ -41,19 +41,19 @@ button{background:gold;color:black;font-weight:bold}
 </div>
 
 <h2>Solicita tu viaje</h2>
-<form onsubmit="event.preventDefault();alert('Solicitud de prueba. No enviada.');">
-<input placeholder="Nombre completo" required>
-<input type="tel" placeholder="Número de teléfono" required>
+<form id="formularioViaje">
+<input id="nombre" placeholder="Nombre completo" required>
+<input id="telefono" type="tel" placeholder="Número de teléfono" required>
 <input id="recogida" placeholder="Punto de recogida" readonly required>
 <input id="destino" placeholder="Destino" readonly required>
 
 <label>Forma de pago</label>
-<select>
+<select id="pago">
 <option>Efectivo</option>
 <option>Tarjeta</option>
 </select>
 
-<button>SOLICITAR VIAJE</button>
+<button id="solicitarViaje" type="submit">SOLICITAR VIAJE</button>
 </form>
 <p>© Yeshua Ride</p>
 </main>
@@ -161,7 +161,7 @@ minutos+' minutos';
 
 document.getElementById('precio').textContent=
 '$'+precio.toFixed(2);
-
+window.precioViaje = Number(precio.toFixed(2));
 ruta=L.geoJSON(viaje.geometry,{
 style:{color:'#2563eb',weight:5}
 }).addTo(mapa);
@@ -181,8 +181,8 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
@@ -201,6 +201,51 @@ window.db = db;
 window.auth = auth;
 
 console.log("Firebase inicializado");
+
+const formulario = document.getElementById("formularioViaje");
+const boton = document.getElementById("solicitarViaje");
+
+formulario.addEventListener("submit", async (e) => {
+  e.preventDefault();
+
+  const precio = window.precioViaje;
+
+  if (!Number.isFinite(precio) || precio < 10) {
+    alert("Primero calcula la ruta del viaje.");
+    return;
+  }
+
+  boton.disabled = true;
+  boton.textContent = "ENVIANDO SOLICITUD...";
+
+  try {
+    await auth.authStateReady();
+
+    const usuario = auth.currentUser ||
+      (await signInAnonymously(auth)).user;
+
+    await addDoc(collection(db, "viajes"), {
+      pasajeroId: usuario.uid,
+      nombre: document.getElementById("nombre").value.trim(),
+      telefono: document.getElementById("telefono").value.trim(),
+      recogida: document.getElementById("recogida").value,
+      destino: document.getElementById("destino").value,
+      pago: document.getElementById("pago").value,
+      precio: precio,
+      estado: "pendiente",
+      fecha: serverTimestamp()
+    });
+
+    alert("Solicitud enviada al conductor correctamente.");
+
+  } catch (error) {
+    alert("Error: " + error.code);
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "SOLICITAR VIAJE";
+  }
+});
+
 </script>
 </body>
 </html>
