@@ -179,5 +179,28 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
 }
 }
 </script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
+  authDomain: "yeshua-ride.firebaseapp.com",
+  projectId: "yeshua-ride",
+  storageBucket: "yeshua-ride.firebasestorage.app",
+  messagingSenderId: "163083567800",
+  appId: "1:163083567800:web:368f8c6b6d34aaced0ea4d"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+window.db = db;
+window.auth = auth;
+
+console.log("Firebase inicializado");
+</script>
 </body>
 </html>
