@@ -7,7 +7,7 @@
 <title>Yeshua Ride</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-body{background:#101827;color:white;font-family:Arial;padding:20px}
+body{background:#101827;color:white;font-family:Arial;padding:15px}
 main{max-width:450px;margin:auto}
 h1{color:gold;text-align:center}
 p{text-align:center}
@@ -16,56 +16,89 @@ button{background:gold;color:black;font-weight:bold}
 #mapa{height:320px;border-radius:15px;background:#ddd}
 .azul{background:#2563eb;color:white}
 #estado{color:#a7f3d0}
+.resumen{background:#243247;padding:15px;border-radius:15px;margin:15px 0}
+#precio{font-size:36px;color:gold;font-weight:bold}
 </style>
 </head>
 <body>
 <main>
 <h1>🚘 YESHUA RIDE</h1>
 <p>Tu destino, nuestro compromiso.</p>
-<p>Modo de prueba - Versión 3</p>
+<p>Modo de prueba - Versión 4</p>
 <div id="mapa"></div>
+
 <button class="azul" onclick="gps()">📍 USAR MI UBICACIÓN</button>
-<button onclick="modo='recogida';mensaje('Selecciona la recogida en el mapa')">Elegir recogida</button>
-<button onclick="modo='destino';mensaje('Selecciona el destino en el mapa')">Elegir destino</button>
+<button onclick="modo='recogida';mensaje('Selecciona la recogida')">Elegir recogida</button>
+<button onclick="modo='destino';mensaje('Selecciona el destino')">Elegir destino</button>
+
 <p id="estado">Selecciona tu ubicación</p>
+
+<div class="resumen">
+<p>Distancia: <strong id="distancia">--</strong></p>
+<p>Tiempo estimado: <strong id="tiempo">--</strong></p>
+<p>Precio estimado</p>
+<p id="precio">--</p>
+</div>
+
 <h2>Solicita tu viaje</h2>
 <form onsubmit="event.preventDefault();alert('Solicitud de prueba. No enviada.');">
 <input placeholder="Nombre completo" required>
 <input type="tel" placeholder="Número de teléfono" required>
-<input id="recogida" placeholder="Dirección de recogida" required>
-<input id="destino" placeholder="Dirección de destino" required>
+<input id="recogida" placeholder="Punto de recogida" readonly required>
+<input id="destino" placeholder="Destino" readonly required>
+
 <label>Forma de pago</label>
 <select>
 <option>Efectivo</option>
 <option>Tarjeta</option>
 </select>
+
 <button>SOLICITAR VIAJE</button>
 </form>
 <p>© Yeshua Ride</p>
 </main>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 let modo='recogida';
 let puntos={};
+let ruta=null;
+let consulta=0;
+
 function mensaje(t){
 document.getElementById('estado').textContent=t;
 }
-if(typeof L==='undefined'){
-mensaje('No se pudo cargar el mapa.');
-}else{
+
 const mapa=L.map('mapa').setView([39.2904,-76.6122],12);
+
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
 attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 maxZoom:19
 }).addTo(mapa);
+
 function marcar(lat,lon,tipo){
 if(puntos[tipo])mapa.removeLayer(puntos[tipo]);
-puntos[tipo]=L.marker([lat,lon]).addTo(mapa).bindPopup(tipo).openPopup();
-document.getElementById(tipo).value=lat.toFixed(6)+', '+lon.toFixed(6);
+
+puntos[tipo]=L.marker([lat,lon])
+.addTo(mapa)
+.bindPopup(tipo)
+.openPopup();
+
+document.getElementById(tipo).value=
+lat.toFixed(6)+', '+lon.toFixed(6);
+
 mensaje('✓ '+tipo+' seleccionado');
+
+if(puntos.recogida && puntos.destino){
+calcularRuta();
 }
-mapa.on('click',e=>marcar(e.latlng.lat,e.latlng.lng,modo));
-window.gps=function(){
+}
+
+mapa.on('click',e=>{
+marcar(e.latlng.lat,e.latlng.lng,modo);
+});
+
+function gps(){
 if(!navigator.geolocation){
 mensaje('GPS no disponible');
 return;
@@ -77,9 +110,73 @@ let lon=p.coords.longitude;
 mapa.setView([lat,lon],16);
 marcar(lat,lon,'recogida');
 },()=>mensaje('No se pudo obtener la ubicación'),{
-enableHighAccuracy:true,timeout:15000
+enableHighAccuracy:true,
+timeout:15000
 });
-};
+}
+
+async function calcularRuta(){
+const id=++consulta;
+const a=puntos.recogida.getLatLng();
+const b=puntos.destino.getLatLng();
+
+if(ruta){
+mapa.removeLayer(ruta);
+ruta=null;
+}
+
+document.getElementById('precio').textContent='--';
+document.getElementById('distancia').textContent='--';
+document.getElementById('tiempo').textContent='--';
+
+mensaje('Calculando ruta y precio...');
+
+const url=
+'https://router.project-osrm.org/route/v1/driving/'+
+a.lng+','+a.lat+';'+b.lng+','+b.lat+
+'?overview=full&geometries=geojson';
+
+try{
+const respuesta=await fetch(url);
+if(!respuesta.ok)throw new Error('Error');
+const datos=await respuesta.json();
+
+if(id!==consulta)return;
+
+if(!datos.routes || !datos.routes.length){
+throw new Error('Sin ruta');
+}
+
+const viaje=datos.routes[0];
+const millas=viaje.distance/1609.344;
+const minutos=Math.ceil(viaje.duration/60);
+
+const precio=10+Math.max(0,millas-2)*3.50;
+
+document.getElementById('distancia').textContent=
+millas.toFixed(2)+' millas';
+
+document.getElementById('tiempo').textContent=
+minutos+' minutos';
+
+document.getElementById('precio').textContent=
+'$'+precio.toFixed(2);
+
+ruta=L.geoJSON(viaje.geometry,{
+style:{color:'#2563eb',weight:5}
+}).addTo(mapa);
+
+mapa.fitBounds(ruta.getBounds(),{
+padding:[25,25]
+});
+
+mensaje('✓ Ruta y precio calculados');
+
+}catch(error){
+if(id===consulta){
+mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
+}
+}
 }
 </script>
 </body>
