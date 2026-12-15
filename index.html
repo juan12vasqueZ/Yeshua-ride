@@ -1,0 +1,63 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yeshua Ride</title>
+<style>
+body {
+  background: #101827;
+  color: white;
+  font-family: Arial, sans-serif;
+  padding: 20px;
+}
+main {
+  max-width: 450px;
+  margin: auto;
+}
+h1 {
+  color: gold;
+  text-align: center;
+}
+p {
+  text-align: center;
+}
+input, select, button {
+  width: 100%;
+  padding: 15px;
+  margin: 10px 0;
+  border-radius: 10px;
+  border: none;
+  box-sizing: border-box;
+  font-size: 16px;
+}
+button {
+  background: gold;
+  color: black;
+  font-weight: bold;
+}
+</style>
+</head>
+<body>
+<main>
+<h1>🚘 YESHUA RIDE</h1>
+<p>Tu destino, nuestro compromiso.</p>
+<h2>Solicita tu viaje</h2>
+<form onsubmit="event.preventDefault(); alert('Solicitud de prueba');">
+<input placeholder="Nombre completo" required>
+<input type="tel" placeholder="Número de teléfono" required>
+<input placeholder="Dirección de recogida" required>
+<input placeholder="Dirección de destino" required>
+<label>Forma de pago</label>
+<select>
+<option>Efectivo</option>
+<option>Tarjeta</option>
+</select>
+<button type="submit">SOLICITAR VIAJE</button>
+</form>
+<p>Viaja cómodo y seguro.</p>
+<p>© Yeshua Ride</p>
+</main>
+</body>
+</html>
