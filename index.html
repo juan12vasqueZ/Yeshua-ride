@@ -40,7 +40,10 @@ button{background:gold;color:black;font-weight:bold}
 <p id="precio">--</p>
 </div>
 
-<h2>Solicita tu viaje</h2>
+<div id="estadoViaje" style="display:none; background:#223044; padding:20px; border-radius:15px; margin:20px 0; text-align:center;">
+  <h2 style="color:#22c55e;">🚘 Estado de tu viaje</h2>
+  <p id="mensajeViaje">Esperando conductor...</p>
+</div><h2>Solicita tu viaje</h2>
 <form id="formularioViaje">
 <input id="nombre" placeholder="Nombre completo" required>
 <input id="telefono" type="tel" placeholder="Número de teléfono" required>
@@ -264,23 +267,29 @@ async function recuperarViaje() {
 
     const estado = datos.data().estado;
 
-    if (estado === "pendiente") {
-      alert("Esperando conductor...");
-    }
-
-    if (estado === "aceptado") {
-      alert("¡Tu viaje ha sido aceptado!");
-    }
-
-    if (estado === "rechazado") {
-      alert("Tu viaje ha sido rechazado.");
-    }
+    mostrarEstadoViaje(estado);
   }, (error) => {
     console.error("Error de seguimiento:", error);
   });
 }
 
 recuperarViaje();
+function mostrarEstadoViaje(estado) {
+  const panel = document.getElementById("estadoViaje");
+  const mensaje = document.getElementById("mensajeViaje");
+
+  panel.style.display = "block";
+
+  const estados = {
+    pendiente: "⏳ Esperando conductor...",
+    aceptado: "🚘 Tu conductor va en camino",
+    llegado: "📍 Tu conductor ha llegado",
+    iniciado: "🚗 Viaje en progreso",
+    finalizado: "✅ Viaje finalizado"
+  };
+
+    mensaje.textContent = estados[estado] || estado;
+}
 </script>
 </body>
 </html>
