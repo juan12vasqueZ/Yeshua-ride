@@ -1,0 +1,179 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yeshua Ride - Conductor</title>
+<style>
+body{background:#101827;color:white;font-family:Arial;padding:20px}
+main{max-width:450px;margin:auto}
+h1{color:gold;text-align:center}
+h2,p{text-align:center}
+input,button{width:100%;padding:15px;margin:8px 0;border:0;border-radius:10px;box-sizing:border-box;font-size:16px}
+button{background:gold;color:black;font-weight:bold}
+.tarjeta{background:#243247;padding:15px;border-radius:15px;margin:15px 0}
+.verde{background:#15803d;color:white}
+.rojo{background:#b91c1c;color:white}
+#estado{color:#a7f3d0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>🚘 YESHUA RIDE</h1>
+<p>Panel privado del conductor</p>
+
+<section id="acceso">
+<h2>Iniciar sesión</h2>
+<form id="login">
+<input id="correo" type="email" placeholder="Correo electrónico" required>
+<input id="clave" type="password" placeholder="Contraseña" required>
+<button type="submit">INICIAR SESIÓN</button>
+</form>
+</section>
+
+<section id="panel" hidden>
+<h2>Bienvenido, conductor</h2>
+<p>Modo de prueba</p>
+
+<div class="tarjeta">
+<p>Tu disponibilidad</p>
+<button id="disponible" class="verde">DISPONIBLE</button>
+</div>
+
+<div class="tarjeta">
+<h2>Solicitudes de viajes</h2>
+<div id="viajes">Esperando solicitudes...</div>
+</div>
+
+<button id="salir" class="rojo">CERRAR SESIÓN</button>
+</section>
+
+<p id="estado">Conectando con Firebase...</p>
+<p>© Yeshua Ride</p>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getFirestore, collection, onSnapshot, doc, updateDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const firebaseConfig = {
+apiKey:"AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
+authDomain:"yeshua-ride.firebaseapp.com",
+projectId:"yeshua-ride",
+storageBucket:"yeshua-ride.firebasestorage.app",
+messagingSenderId:"163083567800",
+appId:"1:163083567800:web:368f8c6b6d34aaced0ea4d"
+};
+
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const db=getFirestore(app);
+const uid="DAuD5v4Lzpf4KWzk7wgjGT9XywN2";
+
+const el=id=>document.getElementById(id);
+let cancelar=null;
+let disponible=true;
+
+el("login").onsubmit=async e=>{
+e.preventDefault();
+el("estado").textContent="Iniciando sesión...";
+try{
+await signInWithEmailAndPassword(
+auth,el("correo").value,el("clave").value
+);
+el("clave").value="";
+}catch(error){
+el("estado").textContent="No se pudo iniciar sesión. Revisa tus datos.";
+}
+};
+
+onAuthStateChanged(auth,usuario=>{
+if(cancelar){cancelar();cancelar=null;}
+
+const autorizado=usuario && usuario.uid===uid;
+
+el("acceso").hidden=!!autorizado;
+el("panel").hidden=!autorizado;
+el("viajes").textContent="Esperando solicitudes...";
+
+if(autorizado){
+el("estado").textContent="✓ Acceso autorizado";
+cargarViajes();
+}else if(usuario){
+signOut(auth);
+el("estado").textContent="Acceso no autorizado";
+}else{
+el("estado").textContent="Ingresa tus datos";
+}
+});
+
+el("salir").onclick=()=>signOut(auth);
+
+el("disponible").onclick=()=>{
+disponible=!disponible;
+el("disponible").textContent=
+disponible?"DISPONIBLE":"OCUPADO";
+el("disponible").className=
+disponible?"verde":"rojo";
+};
+
+function cargarViajes(){
+cancelar=onSnapshot(collection(db,"viajes"),datos=>{
+const lista=el("viajes");
+lista.replaceChildren();
+
+if(datos.empty){
+lista.textContent="No hay solicitudes todavía.";
+return;
+}
+
+datos.forEach(v=>{
+const d=v.data();
+const tarjeta=document.createElement("div");
+tarjeta.className="tarjeta";
+
+const campos=[
+"Pasajero: "+(d.nombre||"Prueba"),
+"Recogida: "+(d.recogida||"--"),
+"Destino: "+(d.destino||"--"),
+"Precio: $"+(d.precio||0),
+"Pago: "+(d.pago||"--"),
+"Estado: "+(d.estado||"pendiente")
+];
+
+campos.forEach(t=>{
+const p=document.createElement("p");
+p.textContent=t;
+tarjeta.appendChild(p);
+});
+
+if(!d.estado||d.estado==="pendiente"){
+["Aceptar","Rechazar"].forEach(accion=>{
+const boton=document.createElement("button");
+boton.textContent=accion.toUpperCase();
+boton.className=accion==="Aceptar"?"verde":"rojo";
+boton.onclick=async()=>{
+try{
+await updateDoc(doc(db,"viajes",v.id),{
+estado:accion==="Aceptar"?"aceptado":"rechazado"
+});
+}catch(error){
+el("estado").textContent="No se pudo actualizar el viaje.";
+}
+};
+tarjeta.appendChild(boton);
+});
+}
+
+lista.appendChild(tarjeta);
+});
+},()=>{
+el("estado").textContent="Error al consultar solicitudes.";
+});
+}
+</script>
+</body>
+</html>
