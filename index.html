@@ -44,6 +44,7 @@ button{background:gold;color:black;font-weight:bold}
   <h2 style="color:#22c55e;">🚘 Estado de tu viaje</h2>
   <p id="mensajeViaje">Esperando conductor...</p>
   <button type="button" id="nuevoViaje" style="display:none;">🚘 NUEVO VIAJE</button>
+  <button type="button" id="cancelarViaje" style="display:none;background:red;color:white;">CANCELAR VIAJE</button>
 </div><h2>Solicita tu viaje</h2>
 <form id="formularioViaje">
 <input id="nombre" placeholder="Nombre completo" required>
@@ -185,7 +186,7 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc, runTransaction } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const firebaseConfig = {
@@ -286,16 +287,42 @@ function mostrarEstadoViaje(estado) {
     aceptado: "🚘 Tu conductor va en camino",
     llegado: "📍 Tu conductor ha llegado",
     iniciado: "🚗 Viaje en progreso",
-    finalizado: "✅ Viaje finalizado"
+    finalizado: "✅ Viaje finalizado",
+    cancelado: "❌ Viaje cancelado",
   };
 
     mensaje.textContent = estados[estado] || estado;
   const nuevo = document.getElementById("nuevoViaje");
-nuevo.style.display = estado === "finalizado" ? "block" : "none";
+nuevo.style.display = ["finalizado", "cancelado"].includes(estado) ? "block" : "none";
 
 nuevo.onclick = () => {
   localStorage.removeItem("viajeActivo");
   location.reload();
+};const cancelar = document.getElementById("cancelarViaje");
+
+cancelar.style.display = ["pendiente", "aceptado", "llegado"].includes(estado) ? "block" : "none";
+  cancelar.onclick = async () => {
+  if (!confirm("¿Deseas cancelar tu viaje?")) return;
+
+  const id = localStorage.getItem("viajeActivo");
+  if (!id) return;
+
+  try {
+    await runTransaction(db, async (t) => {
+      const ref = doc(db, "viajes", id);
+      const datos = await t.get(ref);
+
+      if (!datos.exists() ||
+          datos.data().pasajeroId !== auth.currentUser?.uid ||
+          !["pendiente", "aceptado", "llegado"].includes(datos.data().estado)) {
+        throw new Error("No se puede cancelar");
+      }
+
+      t.update(ref, { estado: "cancelado" });
+    });
+  } catch (error) {
+    alert("No se pudo cancelar el viaje");
+  }
 };
 }
 </script>
