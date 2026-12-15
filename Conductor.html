@@ -86,7 +86,7 @@ auth,el("correo").value,el("clave").value
 );
 el("clave").value="";
 }catch(error){
-el("estado").textContent="No se pudo iniciar sesión. Revisa tus datos.";
+el("estado").textContent="Error: "+error.code;
 }
 };
 
