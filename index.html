@@ -181,7 +181,7 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const firebaseConfig = {
@@ -224,7 +224,7 @@ formulario.addEventListener("submit", async (e) => {
     const usuario = auth.currentUser ||
       (await signInAnonymously(auth)).user;
 
-    await addDoc(collection(db, "viajes"), {
+    const viajeRef = await addDoc(collection(db, "viajes"), {
       pasajeroId: usuario.uid,
       nombre: document.getElementById("nombre").value.trim(),
       telefono: document.getElementById("telefono").value.trim(),
@@ -237,7 +237,14 @@ formulario.addEventListener("submit", async (e) => {
     });
 
     alert("Solicitud enviada al conductor correctamente.");
-
+const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
+  if (doc.exists() && doc.data().estado === "aceptado") {
+    cancelarEscucha();
+    alert("¡Tu viaje ha sido aceptado! El conductor va en camino.");
+  }
+}, (error) => {
+  console.error("Error de seguimiento:", error);
+});
   } catch (error) {
     alert("Error: " + error.code);
   } finally {
