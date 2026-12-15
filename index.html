@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -37,27 +38,85 @@ button {
   color: black;
   font-weight: bold;
 }
+.gps {
+  background: #2563eb;
+  color: white;
+}
+#estado {
+  font-size: 14px;
+  color: #a7f3d0;
+}
 </style>
 </head>
 <body>
 <main>
 <h1>🚘 YESHUA RIDE</h1>
 <p>Tu destino, nuestro compromiso.</p>
+<p>Aplicación en modo de prueba</p>
+
 <h2>Solicita tu viaje</h2>
-<form onsubmit="event.preventDefault(); alert('Solicitud de prueba');">
+
+<form onsubmit="event.preventDefault(); alert('Solicitud de prueba. No se ha enviado ningún viaje.');">
+
 <input placeholder="Nombre completo" required>
+
 <input type="tel" placeholder="Número de teléfono" required>
-<input placeholder="Dirección de recogida" required>
+
+<input id="recogida" placeholder="Dirección de recogida" required>
+
+<button type="button" class="gps" onclick="ubicacion()">
+📍 USAR MI UBICACIÓN ACTUAL
+</button>
+
+<p id="estado"></p>
+
 <input placeholder="Dirección de destino" required>
+
 <label>Forma de pago</label>
 <select>
 <option>Efectivo</option>
 <option>Tarjeta</option>
 </select>
+
 <button type="submit">SOLICITAR VIAJE</button>
+
 </form>
+
 <p>Viaja cómodo y seguro.</p>
 <p>© Yeshua Ride</p>
 </main>
+
+<script>
+function ubicacion() {
+  const estado = document.getElementById("estado");
+
+  if (!navigator.geolocation) {
+    estado.textContent = "GPS no disponible.";
+    return;
+  }
+
+  estado.textContent = "Buscando tu ubicación...";
+
+  navigator.geolocation.getCurrentPosition(
+    function(posicion) {
+      const lat = posicion.coords.latitude;
+      const lon = posicion.coords.longitude;
+
+      document.getElementById("recogida").value =
+        lat.toFixed(6) + ", " + lon.toFixed(6);
+
+      estado.textContent = "✓ Ubicación encontrada.";
+    },
+    function() {
+      estado.textContent =
+        "No se pudo obtener la ubicación. Revisa los permisos o escribe tu dirección.";
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 15000
+    }
+  );
+}
+</script>
 </body>
 </html>
