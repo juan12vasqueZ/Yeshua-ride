@@ -72,7 +72,50 @@ const app=initializeApp(firebaseConfig);
 const auth=getAuth(app);
 const db=getFirestore(app);
 const uid="DAuD5v4Lzpf4KWzk7wgjGT9XywN2";
+import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
 
+const botonNotificaciones = document.createElement("button");
+botonNotificaciones.textContent = "🔔 ACTIVAR NOTIFICACIONES";
+botonNotificaciones.type = "button";
+
+document.getElementById("salir").before(botonNotificaciones);
+
+botonNotificaciones.onclick = async () => {
+  try {
+    if (!auth.currentUser || auth.currentUser.uid !== uid) {
+      alert("Inicia sesión como conductor.");
+      return;
+    }
+
+    if (!(await isSupported())) {
+      alert("Este navegador no admite notificaciones.");
+      return;
+    }
+
+    const permiso = await Notification.requestPermission();
+
+    if (permiso !== "granted") {
+      alert("Permiso de notificaciones no concedido.");
+      return;
+    }
+
+    const registro = await navigator.serviceWorker.register("./firebase-messaging-sw.js");
+
+    const messaging = getMessaging(app);
+
+    const token = await getToken(messaging, {
+      vapidKey: "BPgu1oPKMTXOdww9OuEJ0ItjFe0nOcptIS_1DcmvIoTbx25vLNOV8ylBC_SMmWrkv5x972gfKBCmIUiOycu3ppc",
+      serviceWorkerRegistration: registro
+    });
+
+    if (token) {
+      botonNotificaciones.textContent = "🔔 NOTIFICACIONES ACTIVADAS";
+      alert("Dispositivo registrado correctamente.");
+    }
+  } catch (error) {
+    alert("Error: " + error.message);
+  }
+};
 const el=id=>document.getElementById(id);
 let cancelar=null;
 let disponible=true;
