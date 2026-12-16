@@ -235,7 +235,7 @@ function iniciarGPS(viajeId) {
           conductorLng: posicion.coords.longitude
         });
       } catch (error) {
-        console.error(error);
+        alert("Error GPS: " + error.message);
         detenerGPS();
       }
     },
