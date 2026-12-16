@@ -57,7 +57,7 @@ button{background:gold;color:black;font-weight:bold}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import { getFirestore, collection, onSnapshot, doc, updateDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getFirestore, collection, onSnapshot, doc, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const firebaseConfig = {
 apiKey:"AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
@@ -109,6 +109,10 @@ botonNotificaciones.onclick = async () => {
     });
 
     if (token) {
+      await setDoc(doc(db, "notificaciones", auth.currentUser.uid), {
+  token: token,
+  actualizado: Date.now()
+}, { merge: true });
       botonNotificaciones.textContent = "🔔 NOTIFICACIONES ACTIVADAS";
       alert("Dispositivo registrado correctamente.");
     }
