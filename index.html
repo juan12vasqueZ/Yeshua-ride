@@ -272,6 +272,29 @@ formulario.addEventListener("submit", async (e) => {
       estado: "pendiente",
       fecha: serverTimestamp()
     });
+    try {
+  const idToken = await usuario.getIdToken();
+
+  const respuesta = await fetch(
+    "https://yeshua-notificaciones.stevenvigil2019.workers.dev",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + idToken
+      },
+      body: JSON.stringify({
+        viajeId: viajeRef.id
+      })
+    }
+  );
+
+  if (!respuesta.ok) {
+    throw new Error(await respuesta.text());
+  }
+} catch (error) {
+  alert("Viaje creado, pero falló la notificación: " + error.message);
+}
 localStorage.setItem("viajeActivo", viajeRef.id);
 recuperarViaje();
     alert("Solicitud enviada al conductor correctamente.");
