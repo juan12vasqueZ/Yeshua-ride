@@ -30,6 +30,8 @@ button{background:gold;color:black;font-weight:bold}
 <button class="azul" onclick="gps()">📍 USAR MI UBICACIÓN</button>
 <button onclick="modo='recogida';mensaje('Selecciona la recogida')">Elegir recogida</button>
 <button onclick="modo='destino';mensaje('Selecciona el destino')">Elegir destino</button>
+  <input type="text" id="buscarDestino" placeholder="Escribe la dirección de destino">
+<button type="button" onclick="buscarDireccion()">🔍 Buscar destino</button>
 
 <p id="estado">Selecciona tu ubicación</p>
 
@@ -102,7 +104,37 @@ calcularRuta();
 mapa.on('click',e=>{
 marcar(e.latlng.lat,e.latlng.lng,modo);
 });
+async function buscarDireccion(){
+  const direccion = document.getElementById('buscarDestino').value.trim();
 
+  if(!direccion){
+    mensaje('Escribe una dirección');
+    return;
+  }
+
+  mensaje('Buscando destino...');
+
+  try{
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&countrycodes=us&limit=1&q=' + encodeURIComponent(direccion);
+
+    const respuesta = await fetch(url);
+    const datos = await respuesta.json();
+
+    if(!datos.length){
+      mensaje('Dirección no encontrada');
+      return;
+    }
+
+    const lat = Number(datos[0].lat);
+    const lon = Number(datos[0].lon);
+
+    marcar(lat,lon,'destino');
+    mapa.setView([lat,lon],16);
+
+  }catch(error){
+    mensaje('Error al buscar dirección');
+  }
+}
 function gps(){
 if(!navigator.geolocation){
 mensaje('GPS no disponible');
