@@ -168,23 +168,13 @@ document.getElementById('tiempo').textContent='--';
 
 mensaje('Calculando ruta y precio...');
 
-const url=
-'https://router.project-osrm.org/route/v1/driving/'+
-a.lng+','+a.lat+';'+b.lng+','+b.lat+
-'?overview=full&geometries=geojson';
+window.precioViaje = null;
+window.puntosRuta = null;
 
-try{
-const respuesta=await fetch(url);
-if(!respuesta.ok)throw new Error('Error');
-const datos=await respuesta.json();
+try {
+  const viaje = await window.obtenerRutaGeoapify(a, b);
 
-if(id!==consulta)return;
-
-if(!datos.routes || !datos.routes.length){
-throw new Error('Sin ruta');
-}
-
-const viaje=datos.routes[0];
+  if (id !== consulta) return;
   window.puntosRuta = {
   recogidaLat: Number(a.lat),
   recogidaLng: Number(a.lng),
@@ -221,6 +211,34 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
 }
 }
 }
+  window.obtenerRutaGeoapify = async function(a, b) {
+  const clave = "a120d29e2b9c45d1b601ac6b68089cab";
+
+  const parametros = new URLSearchParams({
+    waypoints: `${a.lat},${a.lng}|${b.lat},${b.lng}`,
+    mode: "drive",
+    apiKey: clave
+  });
+
+  const respuesta = await fetch(
+    "https://api.geoapify.com/v1/routing?" + parametros
+  );
+
+  if (!respuesta.ok) throw new Error("Error de GPS");
+
+  const datos = await respuesta.json();
+  const ruta = datos.features?.[0];
+
+  if (!ruta) throw new Error("Sin ruta");
+
+  return {
+    distance: ruta.properties.distance,
+    duration: ruta.properties.time,
+    geometry: ruta.geometry
+  };
+};
+
+mapa.attributionControl.addAttribution("© Geoapify");
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
