@@ -207,7 +207,7 @@ mensaje('✓ Ruta y precio calculados');
 
 }catch(error){
 if(id===consulta){
-mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
+mensaje("Error GPS: " + error.message);
 }
 }
 }
@@ -224,7 +224,7 @@ mensaje('No se pudo calcular la ruta. Intenta nuevamente.');
     "https://api.geoapify.com/v1/routing?" + parametros
   );
 
-  if (!respuesta.ok) throw new Error("Error de GPS");
+  if (!respuesta.ok) throw new Error("GPS: " + respuesta.status);
 
   const datos = await respuesta.json();
   const ruta = datos.features?.[0];
