@@ -1,0 +1,192 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Prueba de correo | Transportes Yeshua</title>
+<style>body{background:#101827;color:white;font:16px Arial;margin:0;padding:22px;line-height:1.5}main{max-width:420px;margin:auto}h1{font-size:24px;text-align:center;color:gold}.resumen{background:#243247;border-radius:16px;padding:18px}h2{font-size:21px}input,button{width:100%;box-sizing:border-box;border:0;border-radius:10px;padding:14px;margin:8px 0;font-size:17px}button{background:gold;color:#111;font-weight:bold}.azul{background:#2563eb;color:white}button:disabled{opacity:.5}#estadoCorreo{color:#a7f3d0;overflow-wrap:anywhere}[hidden]{display:none!important}small{color:#d5deeb}</style></head><body><main><h1>TRANSPORTES YESHUA</h1><p>Prueba interna de verificación gratuita por correo. No crea viajes ni modifica la sesión del conductor.</p><section id="cuentaPasajero" class="resumen" aria-label="Cuenta del pasajero">
+  <h2>Verifica tu correo electrónico</h2>
+  <div id="accesoCorreo">
+    <label for="correoPasajero">Correo electrónico</label>
+    <input id="correoPasajero" type="email" autocomplete="email" placeholder="tu@correo.com">
+    <label for="clavePasajero">Contraseña (mínimo 6 caracteres)</label>
+    <input id="clavePasajero" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña">
+    <button type="button" id="crearCuenta" disabled>CREAR CUENTA</button>
+    <button type="button" id="entrarCuenta" class="azul" disabled>INICIAR SESIÓN</button>
+    <button type="button" id="recuperarClave" class="azul" disabled>OLVIDÉ MI CONTRASEÑA</button>
+  </div>
+  <div id="correoPendiente" hidden>
+    <p>Revisa tu bandeja de entrada y abre el enlace de verificación. Si no aparece, busca en correo no deseado.</p>
+    <button type="button" id="comprobarCorreo">YA VERIFIQUÉ MI CORREO</button>
+    <button type="button" id="reenviarCorreo" class="azul">REENVIAR CORREO</button>
+  </div>
+  <p id="estadoCorreo" role="status" aria-live="polite">Conectando...</p>
+  <button type="button" id="salirCuenta" class="azul" hidden>CERRAR SESIÓN</button>
+</section><small>No compartas tu contraseña ni el enlace que recibas. El teléfono seguirá siendo obligatorio al solicitar viajes en la aplicación definitiva.</small></main><script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, reload, signOut} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+const firebaseConfig = {
+  apiKey: "AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
+  authDomain: "yeshua-ride.firebaseapp.com",
+  projectId: "yeshua-ride",
+  storageBucket: "yeshua-ride.firebasestorage.app",
+  messagingSenderId: "163083567800",
+  appId: "1:163083567800:web:368f8c6b6d34aaced0ea4d"
+};
+const app=initializeApp(firebaseConfig,"prueba-correo-interna");
+const auth=getAuth(app);
+const viajeLegado=false;
+const elementos = id => document.getElementById(id);
+const correo = elementos("correoPasajero");
+const clavePasajero = elementos("clavePasajero");
+const accesoCorreo = elementos("accesoCorreo");
+const correoPendiente = elementos("correoPendiente");
+const estadoCorreo = elementos("estadoCorreo");
+const crearCuenta = elementos("crearCuenta");
+const entrarCuenta = elementos("entrarCuenta");
+const recuperarClave = elementos("recuperarClave");
+const comprobarCorreo = elementos("comprobarCorreo");
+const reenviarCorreo = elementos("reenviarCorreo");
+const salirCuenta = elementos("salirCuenta");
+let authLista = false;
+let ocupadoCuenta = false;
+let enviandoViaje = false;
+let viajeEnCurso = false;
+let siguienteCorreo = 0;
+let relojCorreo = null;
+
+function correoVerificado() {
+  return !viajeLegado && !!auth.currentUser?.email && auth.currentUser.emailVerified === true;
+}
+
+function actualizarCuenta() {
+  const usuario = auth.currentUser;
+  const verificado = correoVerificado();
+  const espera = Math.max(0, Math.ceil((siguienteCorreo - Date.now()) / 1000));
+  const bloqueado = !authLista || ocupadoCuenta || enviandoViaje || viajeEnCurso;
+  accesoCorreo.hidden = viajeEnCurso || !!usuario;
+  correoPendiente.hidden = viajeEnCurso || !usuario || verificado;
+  salirCuenta.hidden = !usuario || viajeEnCurso;
+  salirCuenta.disabled = bloqueado;
+  crearCuenta.disabled = bloqueado;
+  entrarCuenta.disabled = bloqueado;
+  recuperarClave.disabled = bloqueado;
+  comprobarCorreo.disabled = bloqueado;
+  reenviarCorreo.disabled = bloqueado || espera > 0;
+  reenviarCorreo.textContent = espera > 0 ? "REENVIAR EN " + espera + " s" : "REENVIAR CORREO";
+  correo.disabled = bloqueado;
+  clavePasajero.disabled = bloqueado;
+  // Prueba de cuenta: no permite crear viajes.
+  if (viajeEnCurso) estadoCorreo.textContent = "Hay un viaje registrado. Al terminarlo podrás solicitar uno nuevo.";
+  else if (verificado) estadoCorreo.textContent = "✓ Correo electrónico verificado";
+}
+
+function mensajeErrorCorreo(error) {
+  const mensajes = {
+    "auth/invalid-email": "Escribe un correo electrónico válido.",
+    "auth/email-already-in-use": "Ya existe una cuenta con este correo. Inicia sesión o recupera tu contraseña.",
+    "auth/weak-password": "La contraseña debe tener al menos 6 caracteres.",
+    "auth/invalid-credential": "Correo o contraseña incorrectos. Si no tienes cuenta, créala.",
+    "auth/wrong-password": "Correo o contraseña incorrectos.",
+    "auth/user-not-found": "No se pudo iniciar sesión. Verifica tus datos.",
+    "auth/user-disabled": "Esta cuenta no está disponible.",
+    "auth/too-many-requests": "Demasiados intentos. Espera antes de intentarlo nuevamente.",
+    "auth/network-request-failed": "Revisa tu conexión a internet.",
+    "auth/operation-not-allowed": "El acceso por correo todavía no está habilitado.",
+    "auth/requires-recent-login": "Inicia sesión nuevamente."
+  };
+  return mensajes[error.code] || "No se pudo completar la operación. Inténtalo nuevamente.";
+}
+
+function comenzarEsperaCorreo() {
+  siguienteCorreo = Date.now() + 60000;
+  clearInterval(relojCorreo);
+  relojCorreo = setInterval(() => {
+    actualizarCuenta();
+    if (Date.now() >= siguienteCorreo) clearInterval(relojCorreo);
+  }, 1000);
+}
+
+async function ejecutarCuenta(accion) {
+  if (!authLista || ocupadoCuenta || viajeEnCurso || enviandoViaje) return;
+  ocupadoCuenta = true;
+  actualizarCuenta();
+  try { await accion(); }
+  catch (error) {
+    estadoCorreo.textContent = mensajeErrorCorreo(error);
+    console.error("Cuenta pasajero:", error.code || error.message);
+  }
+  finally {
+    ocupadoCuenta = false;
+    actualizarCuenta();
+  }
+}
+
+function datosCuenta() {
+  const email = correo.value.trim();
+  const password = clavePasajero.value;
+  if (!email || !correo.checkValidity()) { estadoCorreo.textContent = "Escribe un correo válido."; return null; }
+  if (password.length < 6) { estadoCorreo.textContent = "Escribe una contraseña de al menos 6 caracteres."; return null; }
+  return {email, password};
+}
+
+async function enviarVerificacionActual() {
+  const usuario = auth.currentUser;
+  if (!usuario || usuario.emailVerified || Date.now() < siguienteCorreo) return;
+  await sendEmailVerification(usuario);
+  comenzarEsperaCorreo();
+  estadoCorreo.textContent = "Enlace enviado. Revisa tu correo electrónico.";
+}
+
+crearCuenta.onclick = () => ejecutarCuenta(async () => {
+  if (auth.currentUser) return;
+  const datos = datosCuenta();
+  if (!datos) return;
+  await createUserWithEmailAndPassword(auth, datos.email, datos.password);
+  clavePasajero.value = "";
+  await enviarVerificacionActual();
+});
+
+entrarCuenta.onclick = () => ejecutarCuenta(async () => {
+  if (auth.currentUser) return;
+  const datos = datosCuenta();
+  if (!datos) return;
+  const resultado = await signInWithEmailAndPassword(auth, datos.email, datos.password);
+  clavePasajero.value = "";
+  await reload(resultado.user);
+  if (resultado.user.emailVerified) await resultado.user.getIdToken(true);
+  else estadoCorreo.textContent = "Verifica tu correo antes de solicitar un viaje.";
+});
+
+recuperarClave.onclick = () => ejecutarCuenta(async () => {
+  const email = correo.value.trim();
+  if (!email || !correo.checkValidity()) { estadoCorreo.textContent = "Escribe tu correo electrónico."; return; }
+  await sendPasswordResetEmail(auth, email);
+  estadoCorreo.textContent = "Si existe una cuenta con ese correo, recibirás un enlace para restablecer la contraseña.";
+});
+
+comprobarCorreo.onclick = () => ejecutarCuenta(async () => {
+  if (!auth.currentUser) return;
+  await reload(auth.currentUser);
+  if (auth.currentUser.emailVerified) await auth.currentUser.getIdToken(true);
+  else estadoCorreo.textContent = "Aún no está verificado. Abre primero el enlace que recibiste.";
+});
+
+reenviarCorreo.onclick = () => ejecutarCuenta(enviarVerificacionActual);
+salirCuenta.onclick = () => ejecutarCuenta(async () => {
+  await signOut(auth);
+  correo.value = "";
+  clavePasajero.value = "";
+  siguienteCorreo = 0;
+  estadoCorreo.textContent = "Puedes iniciar sesión o crear una cuenta.";
+});
+
+onAuthStateChanged(auth, usuario => {
+  authLista = true;
+  if (!ocupadoCuenta && !viajeEnCurso && !correoVerificado()) {
+    estadoCorreo.textContent = usuario ? "Verifica tu correo electrónico." : "Crea una cuenta o inicia sesión para solicitar viajes.";
+  }
+  actualizarCuenta();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !viajeEnCurso && auth.currentUser?.email && !auth.currentUser.emailVerified) {
+    comprobarCorreo.click();
+  }
+});
+</script></body></html>
