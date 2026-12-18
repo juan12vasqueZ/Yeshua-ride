@@ -23,6 +23,16 @@ button:disabled{opacity:.55;cursor:not-allowed}
 #cuentaPasajero h2{margin:4px 0 14px;font-size:20px}
 #cuentaPasajero p{text-align:left}
 #estadoCorreo{color:#a7f3d0;overflow-wrap:anywhere}
+#estado{text-align:left;min-height:1.4em}
+.selectorPunto{display:flex;gap:8px}
+.selectorPunto button{flex:1;font-size:14px}
+.selectorPunto button[aria-pressed="false"]{background:#243247;color:white;border:1px solid #64748b}
+.busquedaPunto{display:flex;gap:8px;align-items:center}
+.busquedaPunto input{min-width:0;flex:1}
+.busquedaPunto button{width:auto;flex-shrink:0;padding:15px 12px}
+.resultadosPunto button{margin:4px 0}
+#recogida,#destino{cursor:pointer}
+#mapa{scroll-margin-top:12px}
 </style>
 <link rel="manifest" href="./manifest-pasajero.webmanifest">
 <meta name="theme-color" content="#101827">
@@ -38,13 +48,24 @@ button:disabled{opacity:.55;cursor:not-allowed}
 
 <div id="mapa"></div>
 
-<button class="azul" onclick="gps()">📍 USAR MI UBICACIÓN</button>
-<button onclick="modo='recogida';mensaje('Selecciona la recogida')">Elegir recogida</button>
-<button onclick="modo='destino';mensaje('Selecciona el destino')">Elegir destino</button>
-  <input type="text" id="buscarDestino" placeholder="Escribe la dirección de destino">
-<button type="button" onclick="buscarDireccion()">🔍 Buscar destino</button>
-
-<p id="estado">Selecciona tu ubicación</p>
+<button type="button" class="azul" onclick="gps()">📍 USAR MI UBICACIÓN</button>
+<div class="selectorPunto">
+  <button type="button" id="elegirRecogida" aria-pressed="true" onclick="elegirPunto('recogida',true)">📍 Elegir partida en mapa</button>
+  <button type="button" id="elegirDestino" aria-pressed="false" onclick="elegirPunto('destino',true)">🏁 Elegir destino en mapa</button>
+</div>
+<p id="estado" role="status" aria-live="polite">Toca el mapa para elegir tu partida o escribe una dirección.</p>
+<label for="buscarRecogida">Punto de partida</label>
+<div class="busquedaPunto">
+  <input type="search" id="buscarRecogida" autocomplete="off" placeholder="Escribe la dirección de partida">
+  <button type="button" onclick="buscarDireccion('recogida')">Buscar</button>
+</div>
+<div class="resultadosPunto" id="resultadosRecogida" aria-label="Resultados de partida"></div>
+<label for="buscarDestino">Destino</label>
+<div class="busquedaPunto">
+  <input type="search" id="buscarDestino" autocomplete="off" placeholder="Escribe la dirección de destino">
+  <button type="button" onclick="buscarDireccion('destino')">Buscar</button>
+</div>
+<div class="resultadosPunto" id="resultadosDestino" aria-label="Resultados de destino"></div>
 
 <div class="resumen">
 <p>Distancia: <strong id="distancia">--</strong></p>
@@ -86,8 +107,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
 <input id="nombre" placeholder="Nombre completo" required>
 <label for="telefono">Teléfono de contacto (obligatorio)</label>
 <input id="telefono" type="tel" autocomplete="tel" placeholder="Número de teléfono" required>
-<input id="recogida" placeholder="Punto de recogida" readonly required>
-<input id="destino" placeholder="Destino" readonly required>
+<label for="recogida">Partida seleccionada (toca para cambiar)</label>
+<input id="recogida" placeholder="Seleccionar punto de partida" readonly required>
+<label for="destino">Destino seleccionado (toca para cambiar)</label>
+<input id="destino" placeholder="Seleccionar destino" readonly required>
 
 <label>Forma de pago</label>
 <select id="pago">
@@ -118,148 +141,149 @@ attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreet
 maxZoom:19
 }).addTo(mapa);
 
-function marcar(lat,lon,tipo){
-if(puntos[tipo])mapa.removeLayer(puntos[tipo]);
+const busquedas = {
+  recogida: {campo: document.getElementById("buscarRecogida"), lista: document.getElementById("resultadosRecogida"), version:0, temporizador:null, peticion:null},
+  destino: {campo: document.getElementById("buscarDestino"), lista: document.getElementById("resultadosDestino"), version:0, temporizador:null, peticion:null}
+};
+let versionGPS=0;
+const nombresPunto={recogida:"punto de partida",destino:"destino"};
 
-puntos[tipo]=L.marker([lat,lon])
-.addTo(mapa)
-.bindPopup(tipo)
-.openPopup();
-
-document.getElementById(tipo).value=
-lat.toFixed(6)+', '+lon.toFixed(6);
-
-mensaje('✓ '+tipo+' seleccionado');
-
-if(puntos.recogida && puntos.destino){
-calcularRuta();
-}
+function elegirPunto(tipo, desplazar=false, anunciar=true) {
+  modo=tipo;
+  document.getElementById("elegirRecogida").setAttribute("aria-pressed", String(tipo==="recogida"));
+  document.getElementById("elegirDestino").setAttribute("aria-pressed", String(tipo==="destino"));
+  if(anunciar) mensaje("Toca el mapa para elegir tu "+nombresPunto[tipo]+".");
+  if(desplazar) document.getElementById("mapa").scrollIntoView({block:"start",behavior:"smooth"});
 }
 
-mapa.on('click',e=>{
-marcar(e.latlng.lat,e.latlng.lng,modo);
-});
-const campoAuto = document.getElementById("buscarDestino");
-const listaAuto = document.createElement("div");
-
-campoAuto.insertAdjacentElement("afterend", listaAuto);
-
-let esperaAuto;
-let peticionAuto;
-let versionAuto = 0;
-
-campoAuto.addEventListener("input", () => {
-  clearTimeout(esperaAuto);
-  peticionAuto?.abort();
-  versionAuto++;
-  listaAuto.replaceChildren();
-
-  window.precioViaje = null;
-  window.puntosRuta = null;
-  if (puntos.destino) {
-  mapa.removeLayer(puntos.destino);
-  puntos.destino = null;
+function cancelarBusqueda(tipo) {
+  const b=busquedas[tipo];
+  clearTimeout(b.temporizador);
+  b.peticion?.abort();
+  b.version++;
+  b.lista.replaceChildren();
 }
+
+function invalidarRuta() {
   consulta++;
+  window.precioViaje=null;
+  window.puntosRuta=null;
+  document.getElementById("precio").textContent="--";
+  document.getElementById("distancia").textContent="--";
+  document.getElementById("tiempo").textContent="--";
+  if(ruta){mapa.removeLayer(ruta);ruta=null;}
+}
 
-  document.getElementById("destino").value = "";
-  document.getElementById("precio").textContent = "--";
-  document.getElementById("distancia").textContent = "--";
-  document.getElementById("tiempo").textContent = "--";
+function quitarPunto(tipo) {
+  if(puntos[tipo]) {mapa.removeLayer(puntos[tipo]);delete puntos[tipo];}
+  document.getElementById(tipo).value="";
+  invalidarRuta();
+}
 
-  if (ruta) {
-    mapa.removeLayer(ruta);
-    ruta = null;
+function marcar(lat,lon,tipo,direccion) {
+  if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+  cancelarBusqueda(tipo);
+  if(tipo==="recogida")versionGPS++;
+  quitarPunto(tipo);
+  const etiqueta=direccion||lat.toFixed(6)+", "+lon.toFixed(6);
+  puntos[tipo]=L.marker([lat,lon],{draggable:true})
+    .addTo(mapa)
+    .bindPopup(tipo==="recogida"?"Punto de partida":"Destino")
+    .openPopup();
+  puntos[tipo].on("dragend",e=>{
+    const p=e.target.getLatLng();
+    marcar(p.lat,p.lng,tipo);
+  });
+  document.getElementById(tipo).value=etiqueta;
+  busquedas[tipo].campo.value=etiqueta;
+  if(puntos.recogida&&puntos.destino){
+    calcularRuta();
+  }else{
+    elegirPunto(puntos.recogida?"destino":"recogida",false,false);
+    mensaje("✓ "+(tipo==="recogida"?"Punto de partida":"Destino")+" seleccionado. Ahora elige "+(puntos.recogida?"tu destino.":"tu punto de partida."));
   }
+}
 
-  mensaje("Selecciona una dirección");
+mapa.on("click",e=>marcar(e.latlng.lat,e.latlng.lng,modo));
 
-  if (campoAuto.value.trim().length >= 4) {
-    esperaAuto = setTimeout(buscarDireccion, 700);
-  }
-});
+for(const tipo of ["recogida","destino"]) {
+  const b=busquedas[tipo];
+  b.campo.addEventListener("input",()=>{
+    cancelarBusqueda(tipo);
+    if(tipo==="recogida")versionGPS++;
+    quitarPunto(tipo);
+    elegirPunto(tipo,false,false);
+    const texto=b.campo.value.trim();
+    mensaje(texto.length>=4?"Buscando "+nombresPunto[tipo]+"...":"Escribe al menos 4 caracteres o toca el mapa.");
+    if(texto.length>=4)b.temporizador=setTimeout(()=>buscarDireccion(tipo),700);
+  });
+  b.campo.addEventListener("keydown",e=>{
+    if(e.key==="Enter"){e.preventDefault();buscarDireccion(tipo);}
+  });
+  document.getElementById(tipo).addEventListener("click",()=>{
+    elegirPunto(tipo,false,false);
+    b.campo.scrollIntoView({block:"center",behavior:"smooth"});
+    b.campo.focus({preventScroll:true});
+  });
+}
 
-async function buscarDireccion() {
-  clearTimeout(esperaAuto);
-  peticionAuto?.abort();
-  listaAuto.replaceChildren();
-
-  const texto = campoAuto.value.trim();
-  if (texto.length < 4) return;
-
-  const version = ++versionAuto;
-  const control = new AbortController();
-  peticionAuto = control;
-
+async function buscarDireccion(tipo="destino") {
+  const b=busquedas[tipo];
+  cancelarBusqueda(tipo);
+  const texto=b.campo.value.trim();
+  if(texto.length<4){mensaje("Escribe al menos 4 caracteres de la dirección.");return;}
+  const version=b.version;
+  const control=new AbortController();
+  b.peticion=control;
+  mensaje("Buscando "+nombresPunto[tipo]+"...");
   try {
-    const parametros = new URLSearchParams({
-      text: texto,
-      filter: "countrycode:us",
-      limit: "5",
-      apiKey: clave
-    });
-
-    if (puntos.recogida) {
-  const ubicacion = puntos.recogida.getLatLng();
-  parametros.set("bias", "proximity:" + ubicacion.lng + "," + ubicacion.lat);
-}
-
-    const respuesta = await fetch(
-      "https://api.geoapify.com/v1/geocode/autocomplete?" + parametros,
-      { signal: control.signal }
-    );
-
-    if (!respuesta.ok) throw new Error("Error de búsqueda");
-
-    const datos = await respuesta.json();
-    if (version !== versionAuto) return;
-
-    for (const lugar of datos.features || []) {
-      const p = lugar.properties;
-
-      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
-
-      const boton = document.createElement("button");
-      boton.type = "button";
-      boton.textContent = "📍 " + p.formatted;
-      boton.style.cssText = "background:#223044;color:white;text-align:left;font-size:15px;";
-
-      boton.onclick = () => {
-        versionAuto++;
-        campoAuto.value = p.formatted;
-        listaAuto.replaceChildren();
-        marcar(p.lat, p.lon, "destino");
-        mapa.setView([p.lat, p.lon], 16);
+    const parametros=new URLSearchParams({text:texto,filter:"countrycode:us",limit:"5",apiKey:clave});
+    const referencia=tipo==="destino"&&puntos.recogida?puntos.recogida.getLatLng():mapa.getCenter();
+    parametros.set("bias","proximity:"+referencia.lng+","+referencia.lat);
+    const respuesta=await fetch("https://api.geoapify.com/v1/geocode/autocomplete?"+parametros,{signal:control.signal});
+    if(!respuesta.ok)throw new Error("Error de búsqueda");
+    const datos=await respuesta.json();
+    if(version!==b.version)return;
+    for(const lugar of datos.features||[]){
+      const p=lugar.properties;
+      if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||!p.formatted)continue;
+      const boton=document.createElement("button");
+      boton.type="button";
+      boton.textContent="📍 "+p.formatted;
+      boton.style.cssText="background:#223044;color:white;text-align:left;font-size:15px;";
+      boton.onclick=()=>{
+        if(version!==b.version)return;
+        mapa.setView([p.lat,p.lon],16);
+        marcar(p.lat,p.lon,tipo,p.formatted);
       };
-
-      listaAuto.appendChild(boton);
+      b.lista.appendChild(boton);
     }
-
-    if (!listaAuto.children.length) {
-      mensaje("Dirección no encontrada");
-    }
-
-   } catch (error) {
-    if (error.name !== "AbortError" && version === versionAuto) {
-      mensaje("Error al buscar dirección");
-    }
+    mensaje(b.lista.children.length?"Elige una dirección de la lista.":"Dirección no encontrada. Puedes elegir el punto en el mapa.");
+  }catch(error){
+    if(error.name!=="AbortError"&&version===b.version)mensaje("No se pudo buscar la dirección. Elige el punto en el mapa o inténtalo de nuevo.");
+  }finally{
+    if(b.peticion===control)b.peticion=null;
   }
 }
+
 function gps(){
-if(!navigator.geolocation){
-mensaje('GPS no disponible');
-return;
-}
-mensaje('Buscando ubicación...');
-navigator.geolocation.getCurrentPosition(p=>{
-let lat=p.coords.latitude;
-let lon=p.coords.longitude;
-mapa.setView([lat,lon],16);
-marcar(lat,lon,'recogida');
-},()=>mensaje('No se pudo obtener la ubicación'),{
-enableHighAccuracy:true,
-timeout:15000
-});
+  elegirPunto("recogida",false,false);
+  cancelarBusqueda("recogida");
+  const version=++versionGPS;
+  if(!navigator.geolocation){
+    mensaje("GPS no disponible. Escribe tu dirección de partida o selecciónala en el mapa.");
+    return;
+  }
+  mensaje("Buscando tu ubicación...");
+  navigator.geolocation.getCurrentPosition(p=>{
+    if(version!==versionGPS)return;
+    const lat=p.coords.latitude,lon=p.coords.longitude;
+    mapa.setView([lat,lon],16);
+    marcar(lat,lon,"recogida");
+  },error=>{
+    if(version!==versionGPS)return;
+    mensaje(error.code===1?"Permiso de ubicación denegado. Escribe la dirección de partida o elígela en el mapa.":"No se pudo obtener tu ubicación. Escribe la dirección de partida o elígela en el mapa.");
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:10000});
 }
 
 async function calcularRuta(){
@@ -306,6 +330,7 @@ document.getElementById('precio').textContent=
 '$'+precio.toFixed(2);
 window.precioViaje = Number(precio.toFixed(2));
 ruta=L.geoJSON(viaje.geometry,{
+interactive:false,
 style:{color:'#2563eb',weight:5}
 }).addTo(mapa);
 
