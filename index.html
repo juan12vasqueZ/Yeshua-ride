@@ -404,7 +404,21 @@ async function actualizarRutaConductor(viaje, id) {
     rutaConductor = L.geoJSON(resultado.geometry, {
       style: {color: "#16a34a", weight: 6}
     }).addTo(mapa);
+if (Number.isFinite(resultado.duration)) {
+  const minutos = Math.max(1, Math.ceil(resultado.duration / 60));
+  const aviso = document.createElement("p");
 
+  aviso.textContent = viaje.estado === "iniciado"
+    ? "🏁 Destino en aprox. " + minutos + " min"
+    : "🚘 Tu conductor llegará en aprox. " + minutos + " min";
+
+  aviso.style.cssText = "background:#223044;color:#4ade80;padding:16px;border-radius:12px;text-align:center;font-size:20px;font-weight:bold;";
+
+  aviso.setAttribute("role", "status");
+  mapa.getContainer().insertAdjacentElement("afterend", aviso);
+
+  rutaConductor.once("remove", () => aviso.remove());
+}
     if (primeraRuta) {
       mapa.fitBounds(rutaConductor.getBounds(), {
         padding: [30, 30]
