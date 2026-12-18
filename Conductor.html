@@ -17,7 +17,22 @@ button{background:gold;color:black;font-weight:bold}
 .rojo{background:#b91c1c;color:white}
 #estado{color:#a7f3d0}
 [hidden]{display:none!important}
+#navegacionConductor{margin:10px 0 15px}
+#mapaConductor{height:clamp(280px,52vh,480px);width:100%;border-radius:12px;background:#344155;z-index:0;color:#111827}
+#mapaConductor .leaflet-control-attribution{font-size:10px}
+#mapaConductor .leaflet-marker-icon{background:none;border:0}
+.iconoAuto{display:grid;place-items:center;background:#fff;border:3px solid #1d4ed8;width:40px;height:40px;border-radius:50%;font-size:25px;box-shadow:0 2px 8px #0005}
+.iconoMeta{font-size:32px;text-shadow:0 1px 3px #fff}
+#tituloRuta{margin:8px 0;font-size:22px;color:#fff}
+#resumenRuta{font-size:21px;font-weight:700;color:#a7f3d0;margin:12px 0 5px}
+#detalleRuta,#estadoPantalla{font-size:13px;color:#cbd5e1;margin:8px 0}
+.controlesMapa{display:flex;gap:8px}
+.controlesMapa button{font-size:14px;padding:12px 6px;margin:5px 0}
+.azul{background:#3157d5;color:white}
+button:disabled{opacity:.55}
+.avisoExterno{font-size:13px;color:#fbbf24}
 </style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="manifest" href="./manifest-conductor.webmanifest">
 <meta name="theme-color" content="#101827">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -49,9 +64,22 @@ button{background:gold;color:black;font-weight:bold}
 </div>
 
 <div class="tarjeta" id="panelGPS" hidden>
+<section id="navegacionConductor" hidden aria-label="Navegación del conductor">
+<h2 id="tituloRuta">Ruta del viaje</h2>
+<div id="mapaConductor" aria-label="Mapa de la ruta"></div>
+<p id="resumenRuta" role="status">Esperando tu ubicación…</p>
+<p id="detalleRuta"></p>
+<div class="controlesMapa">
+<button type="button" id="seguirGPS">🚘 Seguir mi ubicación</button>
+<button type="button" id="verRuta" class="azul">Ver recorrido</button>
+</div>
+<button type="button" id="accionRuta" class="verde" hidden></button>
+<p id="estadoPantalla"></p>
+<button type="button" id="mantenerPantalla" class="azul" hidden>MANTENER PANTALLA ENCENDIDA</button>
+</section>
 <p id="estadoGPS" role="status">Esperando ubicación GPS...</p>
 <button type="button" id="reintentarGPS" class="verde">REACTIVAR UBICACIÓN GPS</button>
-<p style="font-size:13px;color:#cbd5e1">El pasajero verá tu ubicación mientras el navegador pueda compartirla. Mantén abierta esta página si es posible. No manipules el teléfono mientras conduces.</p>
+<p style="font-size:13px;color:#cbd5e1">Usa el mapa de esta página para seguir compartiendo tu GPS. Al cambiar de aplicación o bloquear la pantalla, el iPhone puede pausar el seguimiento. Configura el viaje únicamente cuando estés estacionado.</p>
 </div>
 <div class="tarjeta">
 <h2>Solicitudes de viajes</h2>
@@ -65,6 +93,7 @@ button{background:gold;color:black;font-weight:bold}
 <p>© Transportes Yeshua</p>
 </main>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
@@ -145,6 +174,185 @@ let coordenadasPendientes=null;
 let relojGPS=null;
 let ultimoGPSRecibido=0;
 let gpsBloqueado=false;
+// La navegación es local: no añade campos a Firestore.
+const datosViajes=new Map();
+const claveRutas="a120d29e2b9c45d1b601ac6b68089cab";
+let mapaConductor=null, marcadorAuto=null, marcadorMeta=null, lineaRuta=null;
+let navViaje=null, navFase=null, navMeta=null, navPos=null;
+let navSigue=true, navPrimeraPos=true, navControl=null, navVersion=0;
+let ultimoCalculo=0, origenCalculo=null, rutaPendiente=false;
+let navAccionPendiente=false;
+let bloqueoPantalla=null, bloqueoEnCurso=false;
+
+function puntoValido(lat,lng){
+  return typeof lat==="number"&&typeof lng==="number"&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
+}
+function distanciaGPS(a,b){
+  const rad=Math.PI/180;
+  const h=Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lng-a.lng)*rad/2)**2;
+  return 6371000*2*Math.asin(Math.sqrt(Math.min(1,h)));
+}
+function iniciarMapa(){
+  if(mapaConductor)return true;
+  if(!window.L){
+    el("mapaConductor").hidden=true;
+    el("seguirGPS").disabled=true;
+    el("verRuta").disabled=true;
+    el("detalleRuta").textContent="No se pudo cargar el mapa. El envío GPS sigue funcionando.";
+    return false;
+  }
+  const L=window.L;
+  el("mapaConductor").hidden=false;
+  mapaConductor=L.map("mapaConductor",{scrollWheelZoom:false}).setView([39.29,-76.61],12);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+    maxZoom:19,attribution:"© OpenStreetMap contributors"
+  }).addTo(mapaConductor);
+  mapaConductor.attributionControl.addAttribution("© Geoapify");
+  mapaConductor.on("dragstart",()=>{navSigue=false;el("seguirGPS").textContent="🚘 Volver a seguir";});
+  return true;
+}
+function limpiarTrayecto(){
+  navVersion++;
+  if(navControl)navControl.abort();
+  navControl=null; rutaPendiente=false; ultimoCalculo=0; origenCalculo=null;
+  if(lineaRuta){lineaRuta.remove();lineaRuta=null;}
+  if(marcadorMeta){marcadorMeta.remove();marcadorMeta=null;}
+}
+function mostrarNavegacion(id){
+  try{mostrarNavegacionInterna(id);}catch(error){
+    console.warn("Navegación",error);
+    el("detalleRuta").textContent="El mapa no está disponible. El envío GPS continúa por separado.";
+  }
+}
+function mostrarNavegacionInterna(id){
+  const d=datosViajes.get(id);
+  if(!d||!estadosGPS.includes(d.estado))return;
+  const pref=d.estado==="iniciado"?"destino":"recogida";
+  const meta=puntoValido(d[pref+"Lat"],d[pref+"Lng"])?{lat:d[pref+"Lat"],lng:d[pref+"Lng"]}:null;
+  const cambio=navViaje!==id||navFase!==d.estado||navMeta?.lat!==meta?.lat||navMeta?.lng!==meta?.lng;
+  el("navegacionConductor").hidden=false;
+  const mapaListo=iniciarMapa();
+  if(cambio){
+    if(navViaje!==id){navSigue=true;navPrimeraPos=true;el("seguirGPS").textContent="🚘 Siguiendo mi ubicación";navPos=null;if(marcadorAuto){marcadorAuto.remove();marcadorAuto=null;}}
+    limpiarTrayecto();
+    navViaje=id;navFase=d.estado;navMeta=meta;
+    el("tituloRuta").textContent=d.estado==="iniciado"?"Ruta hacia el destino":d.estado==="llegado"?"En el punto de recogida":"Ruta hacia el pasajero";
+    el("resumenRuta").textContent=d.estado==="llegado"?"Esperando iniciar el viaje":meta?"Buscando ruta…":"No hay coordenadas del punto";
+    el("detalleRuta").textContent=meta?(d[pref]||""):"Este viaje no tiene un punto guardado en el mapa.";
+    if(mapaListo&&meta){
+      marcadorMeta=window.L.marker([meta.lat,meta.lng],{icon:window.L.divIcon({className:"",html:'<div class="iconoMeta">📍</div>',iconSize:[36,36],iconAnchor:[18,35]})}).addTo(mapaConductor);
+      if(!navPos)mapaConductor.setView([meta.lat,meta.lng],15);
+    }
+    if(navPos&&mapaListo)dibujarPosicion(navPos);
+  }
+  const pasos={aceptado:["HE LLEGADO","llegado"],llegado:["INICIAR VIAJE","iniciado"],iniciado:["FINALIZAR VIAJE","finalizado"]};
+  const boton=el("accionRuta");
+  boton.hidden=false;boton.textContent=pasos[d.estado][0];boton.disabled=navAccionPendiente;
+  if(mapaListo)requestAnimationFrame(()=>mapaConductor?.invalidateSize({pan:false}));
+  if(!mapaListo)el("detalleRuta").textContent="El mapa no cargó. El GPS del pasajero puede seguir funcionando.";
+  actualizarPantalla();
+}
+function dibujarPosicion(pos){
+  navPos=pos;
+  if(!mapaConductor||!navViaje)return;
+  const L=window.L;
+  if(!marcadorAuto)marcadorAuto=L.marker([pos.lat,pos.lng],{icon:L.divIcon({className:"",html:'<div class="iconoAuto">🚘</div>',iconSize:[46,46],iconAnchor:[23,23]}),zIndexOffset:500}).addTo(mapaConductor);
+  else marcadorAuto.setLatLng([pos.lat,pos.lng]);
+  if(navSigue){
+    if(navPrimeraPos){mapaConductor.setView([pos.lat,pos.lng],16);navPrimeraPos=false;}
+    else mapaConductor.panTo([pos.lat,pos.lng],{animate:true,duration:.5});
+  }
+  calcularRutaConductor();
+}
+async function calcularRutaConductor(){
+  if(!mapaConductor||!navPos||!navMeta||!navViaje||navFase==="llegado"||rutaPendiente||document.hidden)return;
+  const ahora=Date.now(), transcurrido=ahora-ultimoCalculo;
+  if(ultimoCalculo&&transcurrido<15000)return;
+  if(origenCalculo&&transcurrido<60000&&distanciaGPS(origenCalculo,navPos)<150)return;
+  const version=navVersion, origen={...navPos}, meta={...navMeta};
+  const control=new AbortController();
+  navControl=control;rutaPendiente=true;ultimoCalculo=ahora;origenCalculo=origen;
+  const timeout=setTimeout(()=>control.abort(),12000);
+  try{
+    const params=new URLSearchParams({waypoints:origen.lat+","+origen.lng+"|"+meta.lat+","+meta.lng,mode:"drive",lang:"es",apiKey:claveRutas});
+    const resp=await fetch("https://api.geoapify.com/v1/routing?"+params,{signal:control.signal});
+    if(!resp.ok)throw Error("Ruta");
+    const datos=await resp.json();
+    const feature=datos.features?.[0];
+    if(!feature?.geometry||!Number.isFinite(feature.properties?.distance)||!Number.isFinite(feature.properties?.time))throw Error("Sin ruta");
+    if(version!==navVersion||control.signal.aborted)return;
+    const nueva=window.L.geoJSON(feature.geometry,{interactive:false,style:{color:"#2563eb",weight:7,opacity:.9}}).addTo(mapaConductor);
+    if(lineaRuta)lineaRuta.remove();
+    lineaRuta=nueva;
+    const min=Math.max(1,Math.ceil(feature.properties.time/60));
+    const millas=(feature.properties.distance/1609.344).toFixed(1);
+    el("resumenRuta").textContent="🚘 "+min+" min aprox. · "+millas+" mi";
+    el("detalleRuta").textContent=navFase==="iniciado"?"Ruta al destino · tiempo estimado":"Ruta a la recogida · tiempo estimado";
+  }catch(error){
+    if(version!==navVersion)return;
+    if(lineaRuta)lineaRuta.setStyle({opacity:.45});
+    el("resumenRuta").textContent=lineaRuta?"Ruta anterior · actualizando…":"No se pudo calcular la ruta";
+    el("detalleRuta").textContent="Tu GPS se comparte independientemente de la ruta. Reintentando.";
+    origenCalculo=null;
+  }finally{
+    clearTimeout(timeout);
+    if(version===navVersion){rutaPendiente=false;navControl=null;}
+  }
+}
+function actualizarPantalla(){
+  const boton=el("mantenerPantalla");
+  const estado=el("estadoPantalla");
+  boton.hidden=!navigator.wakeLock;
+  if(!navigator.wakeLock){estado.textContent="Mantén la pantalla encendida para compartir tu GPS.";return;}
+  estado.textContent=bloqueoPantalla&&!bloqueoPantalla.released?"Pantalla activa mientras esta página esté visible.":"Mantén la pantalla activa durante el viaje.";
+  boton.textContent=bloqueoPantalla&&!bloqueoPantalla.released?"PANTALLA ACTIVA":"MANTENER PANTALLA ENCENDIDA";
+  boton.disabled=!!(bloqueoPantalla&&!bloqueoPantalla.released)||bloqueoEnCurso;
+}
+async function mantenerPantalla(){
+  if(!navViaje||!navigator.wakeLock||document.hidden||bloqueoEnCurso||(bloqueoPantalla&&!bloqueoPantalla.released))return;
+  bloqueoEnCurso=true;
+  const id=navViaje;
+  actualizarPantalla();
+  try{
+    const lock=await navigator.wakeLock.request("screen");
+    if(navViaje!==id||document.hidden){await lock.release();return;}
+    bloqueoPantalla=lock;
+    lock.addEventListener("release",()=>{if(bloqueoPantalla===lock){bloqueoPantalla=null;actualizarPantalla();}});
+  }catch(error){console.info("Pantalla activa no disponible");}
+  finally{bloqueoEnCurso=false;actualizarPantalla();}
+}
+function cerrarNavegacion(){
+  limpiarTrayecto();navViaje=null;navFase=null;navMeta=null;navPos=null;
+  navSigue=true;navPrimeraPos=true;
+  if(marcadorAuto){marcadorAuto.remove();marcadorAuto=null;}
+  if(bloqueoPantalla){const lock=bloqueoPantalla;bloqueoPantalla=null;lock.release().catch(()=>{});}
+  el("navegacionConductor").hidden=true;
+}
+el("seguirGPS").onclick=()=>{
+  navSigue=true;el("seguirGPS").textContent="🚘 Siguiendo mi ubicación";
+  if(navPos&&mapaConductor)mapaConductor.setView([navPos.lat,navPos.lng],16);
+};
+el("verRuta").onclick=()=>{
+  if(!mapaConductor)return;
+  navSigue=false;el("seguirGPS").textContent="🚘 Volver a seguir";
+  const puntos=[];
+  if(navPos)puntos.push([navPos.lat,navPos.lng]);
+  if(navMeta)puntos.push([navMeta.lat,navMeta.lng]);
+  if(lineaRuta){const limites=lineaRuta.getBounds();if(limites.isValid())puntos.push(limites.getSouthWest(),limites.getNorthEast());}
+  if(puntos.length)mapaConductor.fitBounds(window.L.latLngBounds(puntos),{padding:[28,28],maxZoom:16});
+};
+el("mantenerPantalla").onclick=mantenerPantalla;
+el("accionRuta").onclick=async()=>{
+  const id=navViaje, fase=navFase;
+  const siguiente={aceptado:"llegado",llegado:"iniciado",iniciado:"finalizado"}[fase];
+  if(!id||!siguiente||navAccionPendiente||auth.currentUser?.uid!==uid)return;
+  navAccionPendiente=true;el("accionRuta").disabled=true;
+  try{
+    await updateDoc(doc(db,"viajes",id),{estado:siguiente});
+    if(siguiente==="finalizado"&&gpsViajeId===id)detenerGPS();
+  }catch(error){alert("No se pudo actualizar el viaje.");}
+  finally{navAccionPendiente=false;el("accionRuta").disabled=false;}
+};
 
 el("login").onsubmit=async e=>{
 e.preventDefault();
@@ -198,6 +406,8 @@ function cargarViajes(){
 cancelar=onSnapshot(collection(db,"viajes"),{includeMetadataChanges:true},datos=>{
 const lista=el("viajes");
 lista.replaceChildren();
+datosViajes.clear();
+datos.docs.forEach(v=>datosViajes.set(v.id,v.data()));
 idsActivos=datos.docs.filter(v=>estadosGPS.includes(v.data().estado)).map(v=>v.id);
 if(!datos.metadata.fromCache&&!datos.metadata.hasPendingWrites){
   if(gpsViajeId&&!idsActivos.includes(gpsViajeId))detenerGPS();
@@ -213,6 +423,8 @@ if(!datos.metadata.fromCache&&!datos.metadata.hasPendingWrites){
   }
   if(!idsActivos.length){el("panelGPS").hidden=true;localStorage.removeItem("yeshuaViajeGPS");}
 }
+
+if(gpsViajeId&&idsActivos.includes(gpsViajeId))mostrarNavegacion(gpsViajeId);
 
 if(datos.empty){
 lista.textContent="No hay solicitudes todavía.";
@@ -249,10 +461,15 @@ if (estadosGPS.includes(d.estado)) {
   const direccion = d.estado === "iniciado" ? d.destino : d.recogida;
 
   if (direccion) {
-    const destinoGPS = encodeURIComponent(direccion);
+    const pref = d.estado==="iniciado"?"destino":"recogida";
+    const destinoGPS = encodeURIComponent(puntoValido(d[pref+"Lat"],d[pref+"Lng"])?d[pref+"Lat"]+","+d[pref+"Lng"]:direccion);
+    const aviso=document.createElement("p");
+    aviso.className="avisoExterno";
+    aviso.textContent="Mapas externos: al salir de esta página se puede pausar el GPS del pasajero. Usa la ruta integrada para evitarlo.";
+    tarjeta.appendChild(aviso);
 
     const google = document.createElement("button");
-    google.textContent = "📍 GOOGLE MAPS";
+    google.textContent = "GOOGLE MAPS (EXTERNO)";
     google.className = "verde";
     google.onclick = () => window.open(
       "https://www.google.com/maps/dir/?api=1&destination=" + destinoGPS + "&travelmode=driving&dir_action=navigate",
@@ -262,7 +479,7 @@ if (estadosGPS.includes(d.estado)) {
     tarjeta.appendChild(google);
 
     const waze = document.createElement("button");
-    waze.textContent = "🚙 WAZE";
+    waze.textContent = "WAZE (EXTERNO)";
     waze.className = "verde";
     waze.onclick = () => window.open(
       "https://waze.com/ul?q=" + destinoGPS + "&navigate=yes",
@@ -289,7 +506,11 @@ await updateDoc(doc(db,"viajes",v.id),{
 estado:accion==="Aceptar"?"aceptado":"rechazado"
 });
   if (accion === "Aceptar") {
+  datosViajes.set(v.id,{...d,estado:"aceptado"});
   iniciarGPS(v.id);
+  mostrarNavegacion(v.id);
+  mantenerPantalla();
+  el("panelGPS").scrollIntoView({behavior:"smooth",block:"start"});
 }
 }catch(error){
 el("estado").textContent="No se pudo actualizar el viaje.";
@@ -373,12 +594,15 @@ async function enviarUbicacion(version){
 function iniciarGPS(viajeId,forzar=false){
   if(!viajeId||auth.currentUser?.uid!==uid)return;
   if(!forzar&&gpsViajeId===viajeId&&(gpsId!==null||gpsBloqueado))return;
-  detenerGPS();
+  // Al reactivar el GPS del mismo viaje, conservar el mapa y la ruta.
+  detenerGPS(gpsViajeId===viajeId);
   gpsViajeId=viajeId;
   localStorage.setItem("yeshuaViajeGPS",viajeId);
   el("panelGPS").hidden=false;
   el("reintentarGPS").disabled=false;
   estadoGPS("Obteniendo ubicación GPS...");
+  mostrarNavegacion(viajeId);
+  mantenerPantalla();
   if(!navigator.geolocation){
     gpsBloqueado=true;
     estadoGPS("Este navegador no ofrece GPS.");
@@ -392,6 +616,8 @@ function iniciarGPS(viajeId,forzar=false){
     ultimoGPSRecibido=Date.now();
     coordenadasPendientes={latitude,longitude};
     enviarUbicacion(version);
+    // Un fallo de mapas nunca debe impedir el envío del GPS.
+    try{dibujarPosicion({lat:latitude,lng:longitude});}catch(error){console.warn("Mapa",error);}
   },error=>{
     if(version!==versionGPS)return;
     if(error.code===1){
@@ -404,7 +630,7 @@ function iniciarGPS(viajeId,forzar=false){
     }
   },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
 }
-function detenerGPS(){
+function detenerGPS(conservarMapa=false){
   versionGPS++;
   limpiarRelojGPS();
   if(gpsId!==null&&navigator.geolocation)navigator.geolocation.clearWatch(gpsId);
@@ -415,7 +641,10 @@ function detenerGPS(){
   enviandoGPS=false;
   ultimoEnvio=0;
   ultimoGPSRecibido=0;
-  el("panelGPS").hidden=true;
+  if(!conservarMapa){
+    try{cerrarNavegacion();}catch(error){console.warn("Cerrar mapa",error);}
+    el("panelGPS").hidden=true;
+  }
 }
 el("reintentarGPS").onclick=()=>{
   if(gpsViajeId&&idsActivos.includes(gpsViajeId))iniciarGPS(gpsViajeId,true);
@@ -423,6 +652,7 @@ el("reintentarGPS").onclick=()=>{
 document.addEventListener("visibilitychange",()=>{
   if(!document.hidden&&gpsViajeId&&!gpsBloqueado&&idsActivos.includes(gpsViajeId)){
     iniciarGPS(gpsViajeId,true);
+    mantenerPantalla();
   }
 });
 setInterval(()=>{
