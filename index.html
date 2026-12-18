@@ -204,7 +204,7 @@ async function buscarDireccion() {
       mensaje("Dirección no encontrada");
     }
 
-  } } catch (error) {
+   } catch (error) {
     if (error.name !== "AbortError" && version === versionAuto) {
       mensaje("Error al buscar dirección");
     }
