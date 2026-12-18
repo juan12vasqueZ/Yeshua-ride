@@ -31,6 +31,10 @@ button{background:gold;color:black;font-weight:bold}
 .azul{background:#3157d5;color:white}
 button:disabled{opacity:.55}
 .avisoExterno{font-size:13px;color:#fbbf24}
+.enlacesNavegacion{display:flex;gap:8px;margin:8px 0 4px}
+.enlaceNavegacion{display:flex;align-items:center;justify-content:center;flex:1;min-width:0;padding:13px 5px;border-radius:10px;font-size:14px;font-weight:bold;text-decoration:none;text-align:center;box-sizing:border-box;color:#fff;background:#15803d}
+.enlaceWaze{background:#33ccff;color:#101827}
+#avisoRutaExterna{margin:5px 0 12px}
 </style>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="manifest" href="./manifest-conductor.webmanifest">
@@ -66,6 +70,11 @@ button:disabled{opacity:.55}
 <div class="tarjeta" id="panelGPS" hidden>
 <section id="navegacionConductor" hidden aria-label="Navegación del conductor">
 <h2 id="tituloRuta">Ruta del viaje</h2>
+<div id="enlacesNavegacion" class="enlacesNavegacion" hidden>
+<a id="abrirWaze" class="enlaceNavegacion enlaceWaze" target="_blank" rel="noopener noreferrer">🚙 ABRIR WAZE</a>
+<a id="abrirGoogleMaps" class="enlaceNavegacion" target="_blank" rel="noopener noreferrer">📍 GOOGLE MAPS</a>
+</div>
+<p id="avisoRutaExterna" class="avisoExterno" hidden>Al abrir otro mapa, el iPhone puede pausar la ubicación que ve el pasajero. Regresa aquí para reanudarla.</p>
 <div id="mapaConductor" aria-label="Mapa de la ruta"></div>
 <p id="resumenRuta" role="status">Esperando tu ubicación…</p>
 <p id="detalleRuta"></p>
@@ -187,6 +196,30 @@ let bloqueoPantalla=null, bloqueoEnCurso=false;
 function puntoValido(lat,lng){
   return typeof lat==="number"&&typeof lng==="number"&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
 }
+function enlacesRuta(d){
+  if(!d||!estadosGPS.includes(d.estado))return null;
+  const pref=d.estado==="iniciado"?"destino":"recogida";
+  const coords=puntoValido(d[pref+"Lat"],d[pref+"Lng"]);
+  const destino=coords?d[pref+"Lat"]+","+d[pref+"Lng"]:String(d[pref]||"").trim();
+  if(!destino)return null;
+  const enc=encodeURIComponent(destino);
+  return {
+    waze:"https://waze.com/ul?"+(coords?"ll=":"q=")+enc+"&navigate=yes&utm_source=TransportesYeshua",
+    google:"https://www.google.com/maps/dir/?api=1&destination="+enc+"&travelmode=driving&dir_action=navigate"
+  };
+}
+function actualizarEnlacesRuta(d){
+  const enlaces=enlacesRuta(d);
+  el("enlacesNavegacion").hidden=!enlaces;
+  el("avisoRutaExterna").hidden=!enlaces;
+  if(enlaces){
+    el("abrirWaze").href=enlaces.waze;
+    el("abrirGoogleMaps").href=enlaces.google;
+  }else{
+    el("abrirWaze").removeAttribute("href");
+    el("abrirGoogleMaps").removeAttribute("href");
+  }
+}
 function distanciaGPS(a,b){
   const rad=Math.PI/180;
   const h=Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lng-a.lng)*rad/2)**2;
@@ -231,6 +264,7 @@ function mostrarNavegacionInterna(id){
   const meta=puntoValido(d[pref+"Lat"],d[pref+"Lng"])?{lat:d[pref+"Lat"],lng:d[pref+"Lng"]}:null;
   const cambio=navViaje!==id||navFase!==d.estado||navMeta?.lat!==meta?.lat||navMeta?.lng!==meta?.lng;
   el("navegacionConductor").hidden=false;
+  actualizarEnlacesRuta(d);
   const mapaListo=iniciarMapa();
   if(cambio){
     if(navViaje!==id){navSigue=true;navPrimeraPos=true;el("seguirGPS").textContent="🚘 Siguiendo mi ubicación";navPos=null;if(marcadorAuto){marcadorAuto.remove();marcadorAuto=null;}}
@@ -458,11 +492,8 @@ if (estadosGPS.includes(d.estado)) {
     seleccionar.onclick=()=>iniciarGPS(v.id,true);
     tarjeta.appendChild(seleccionar);
   }
-  const direccion = d.estado === "iniciado" ? d.destino : d.recogida;
-
-  if (direccion) {
-    const pref = d.estado==="iniciado"?"destino":"recogida";
-    const destinoGPS = encodeURIComponent(puntoValido(d[pref+"Lat"],d[pref+"Lng"])?d[pref+"Lat"]+","+d[pref+"Lng"]:direccion);
+  const enlaces=enlacesRuta(d);
+  if (enlaces) {
     const aviso=document.createElement("p");
     aviso.className="avisoExterno";
     aviso.textContent="Mapas externos: al salir de esta página se puede pausar el GPS del pasajero. Usa la ruta integrada para evitarlo.";
@@ -472,7 +503,7 @@ if (estadosGPS.includes(d.estado)) {
     google.textContent = "GOOGLE MAPS (EXTERNO)";
     google.className = "verde";
     google.onclick = () => window.open(
-      "https://www.google.com/maps/dir/?api=1&destination=" + destinoGPS + "&travelmode=driving&dir_action=navigate",
+      enlaces.google,
       "_blank",
       "noopener"
     );
@@ -482,7 +513,7 @@ if (estadosGPS.includes(d.estado)) {
     waze.textContent = "WAZE (EXTERNO)";
     waze.className = "verde";
     waze.onclick = () => window.open(
-      "https://waze.com/ul?q=" + destinoGPS + "&navigate=yes",
+      enlaces.waze,
       "_blank",
       "noopener"
     );
