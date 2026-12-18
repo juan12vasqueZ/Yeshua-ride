@@ -104,35 +104,110 @@ calcularRuta();
 mapa.on('click',e=>{
 marcar(e.latlng.lat,e.latlng.lng,modo);
 });
-async function buscarDireccion(){
-  const direccion = document.getElementById('buscarDestino').value.trim();
+const campoAuto = document.getElementById("buscarDestino");
+const listaAuto = document.createElement("div");
 
-  if(!direccion){
-    mensaje('Escribe una dirección');
-    return;
+campoAuto.insertAdjacentElement("afterend", listaAuto);
+
+let esperaAuto;
+let peticionAuto;
+let versionAuto = 0;
+
+campoAuto.addEventListener("input", () => {
+  clearTimeout(esperaAuto);
+  peticionAuto?.abort();
+  versionAuto++;
+  listaAuto.replaceChildren();
+
+  window.precioViaje = null;
+  window.puntosRuta = null;
+  if (puntos.destino) {
+  mapa.removeLayer(puntos.destino);
+  puntos.destino = null;
+}
+  consulta++;
+
+  document.getElementById("destino").value = "";
+  document.getElementById("precio").textContent = "--";
+  document.getElementById("distancia").textContent = "--";
+  document.getElementById("tiempo").textContent = "--";
+
+  if (ruta) {
+    mapa.removeLayer(ruta);
+    ruta = null;
   }
 
-  mensaje('Buscando destino...');
+  mensaje("Selecciona una dirección");
 
-  try{
-    const url = 'https://nominatim.openstreetmap.org/search?format=json&countrycodes=us&limit=1&q=' + encodeURIComponent(direccion);
+  if (campoAuto.value.trim().length >= 4) {
+    esperaAuto = setTimeout(buscarDireccion, 700);
+  }
+});
 
-    const respuesta = await fetch(url);
+async function buscarDireccion() {
+  clearTimeout(esperaAuto);
+  peticionAuto?.abort();
+  listaAuto.replaceChildren();
+
+  const texto = campoAuto.value.trim();
+  if (texto.length < 4) return;
+
+  const version = ++versionAuto;
+  const control = new AbortController();
+  peticionAuto = control;
+
+  try {
+    const parametros = new URLSearchParams({
+      text: texto,
+      filter: "countrycode:us",
+      limit: "5",
+      apiKey: clave
+    });
+
+    if (puntos.recogida) {
+  const ubicacion = puntos.recogida.getLatLng();
+  parametros.set("bias", "proximity:" + ubicacion.lng + "," + ubicacion.lat);
+}
+
+    const respuesta = await fetch(
+      "https://api.geoapify.com/v1/geocode/autocomplete?" + parametros,
+      { signal: control.signal }
+    );
+
+    if (!respuesta.ok) throw new Error("Error de búsqueda");
+
     const datos = await respuesta.json();
+    if (version !== versionAuto) return;
 
-    if(!datos.length){
-      mensaje('Dirección no encontrada');
-      return;
+    for (const lugar of datos.features || []) {
+      const p = lugar.properties;
+
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.textContent = "📍 " + p.formatted;
+      boton.style.cssText = "background:#223044;color:white;text-align:left;font-size:15px;";
+
+      boton.onclick = () => {
+        versionAuto++;
+        campoAuto.value = p.formatted;
+        listaAuto.replaceChildren();
+        marcar(p.lat, p.lon, "destino");
+        mapa.setView([p.lat, p.lon], 16);
+      };
+
+      listaAuto.appendChild(boton);
     }
 
-    const lat = Number(datos[0].lat);
-    const lon = Number(datos[0].lon);
+    if (!listaAuto.children.length) {
+      mensaje("Dirección no encontrada");
+    }
 
-    marcar(lat,lon,'destino');
-    mapa.setView([lat,lon],16);
-
-  }catch(error){
-    mensaje('Error al buscar dirección');
+  } } catch (error) {
+    if (error.name !== "AbortError" && version === versionAuto) {
+      mensaje("Error al buscar dirección");
+    }
   }
 }
 function gps(){
@@ -211,8 +286,9 @@ mensaje("Error GPS: " + error.message);
 }
 }
 }
-  window.obtenerRutaGeoapify = async function(a, b) {
   const clave = "a120d29e2b9c45d1b601ac6b68089cab";
+  window.obtenerRutaGeoapify = async function(a, b) {
+  
 
   const parametros = new URLSearchParams({
     waypoints: `${a.lat},${a.lng}|${b.lat},${b.lng}`,
