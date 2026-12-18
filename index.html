@@ -18,6 +18,12 @@ button{background:gold;color:black;font-weight:bold}
 #estado{color:#a7f3d0}
 .resumen{background:#243247;padding:15px;border-radius:15px;margin:15px 0}
 #precio{font-size:36px;color:gold;font-weight:bold}
+[hidden]{display:none!important}
+#verificacionTelefono{background:#243247;padding:12px;border-radius:12px;margin:8px 0}
+#verificacionTelefono p{text-align:left;margin:8px 0}
+#estadoTelefono{color:#a7f3d0;font-size:14px}
+button:disabled{opacity:.55;cursor:not-allowed}
+#recaptchaTelefono{min-height:1px}
 </style>
 <link rel="manifest" href="./manifest-pasajero.webmanifest">
 <meta name="theme-color" content="#101827">
@@ -56,7 +62,19 @@ button{background:gold;color:black;font-weight:bold}
 </div><h2>Solicita tu viaje</h2>
 <form id="formularioViaje">
 <input id="nombre" placeholder="Nombre completo" required>
-<input id="telefono" type="tel" placeholder="Número de teléfono" required>
+<label for="telefono">Número de teléfono</label>
+<input id="telefono" type="tel" autocomplete="tel" placeholder="+1 410 555 0123" required>
+<section id="verificacionTelefono" aria-label="Verificación del teléfono">
+  <p>Confirma tu teléfono para solicitar viajes. Recibirás un código por SMS; pueden aplicarse las tarifas de tu operador. Google procesa tu número para verificarlo y prevenir abusos.</p>
+  <button type="button" id="enviarCodigo" class="azul" disabled>ENVIAR CÓDIGO SMS</button>
+  <div id="recaptchaTelefono"></div>
+  <div id="panelCodigo" hidden>
+    <label for="codigoSMS">Código de 6 dígitos</label>
+    <input id="codigoSMS" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
+    <button type="button" id="confirmarCodigo" class="azul">VERIFICAR TELÉFONO</button>
+  </div>
+  <p id="estadoTelefono" role="status" aria-live="polite">Conectando...</p>
+</section>
 <input id="recogida" placeholder="Punto de recogida" readonly required>
 <input id="destino" placeholder="Destino" readonly required>
 
@@ -66,7 +84,7 @@ button{background:gold;color:black;font-weight:bold}
 <option>Tarjeta</option>
 </select>
 
-<button id="solicitarViaje" type="submit">SOLICITAR VIAJE</button>
+<button id="solicitarViaje" type="submit" disabled>SOLICITAR VIAJE</button>
 </form>
 <p>© Transportes Yeshua</p>
 </main>
@@ -325,7 +343,7 @@ mapa.attributionControl.addAttribution("© Geoapify");
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc, runTransaction } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getAuth, onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
@@ -347,9 +365,167 @@ console.log("Firebase inicializado");
 
 const formulario = document.getElementById("formularioViaje");
 const boton = document.getElementById("solicitarViaje");
+const telefono = document.getElementById("telefono");
+const enviarCodigo = document.getElementById("enviarCodigo");
+const confirmarCodigo = document.getElementById("confirmarCodigo");
+const panelCodigo = document.getElementById("panelCodigo");
+const codigoSMS = document.getElementById("codigoSMS");
+const estadoTelefono = document.getElementById("estadoTelefono");
+let confirmacionSMS = null;
+let numeroEnviado = "";
+let recaptcha = null;
+let authLista = false;
+let ocupadoSMS = false;
+let enviandoViaje = false;
+let esperaReenvio = 0;
+let temporizadorSMS = null;
+let viajeEnCurso = !!localStorage.getItem("viajeActivo");
+
+function normalizarTelefono(valor) {
+  const limpio = valor.trim().replace(/[\s().-]/g, "");
+  if (/^\d{10}$/.test(limpio)) return "+1" + limpio;
+  if (/^1\d{10}$/.test(limpio)) return "+" + limpio;
+  return /^\+[1-9]\d{7,14}$/.test(limpio) ? limpio : "";
+}
+
+function telefonoVerificado() {
+  return !!auth.currentUser?.phoneNumber &&
+    auth.currentUser.phoneNumber === normalizarTelefono(telefono.value);
+}
+
+function actualizarVerificacion() {
+  const verificado = telefonoVerificado();
+  const bloqueado = !authLista || ocupadoSMS || enviandoViaje || viajeEnCurso;
+  const segundos = Math.max(0, Math.ceil((esperaReenvio - Date.now()) / 1000));
+  telefono.readOnly = ocupadoSMS || enviandoViaje || viajeEnCurso;
+  enviarCodigo.disabled = bloqueado || verificado || segundos > 0;
+  enviarCodigo.hidden = verificado || viajeEnCurso;
+  enviarCodigo.textContent = segundos > 0 ? "REENVIAR EN " + segundos + " s" : (confirmacionSMS ? "REENVIAR CÓDIGO" : "ENVIAR CÓDIGO SMS");
+  panelCodigo.hidden = !confirmacionSMS || verificado || viajeEnCurso;
+  confirmarCodigo.disabled = bloqueado;
+  boton.disabled = bloqueado || !verificado;
+  if (verificado) estadoTelefono.textContent = "✓ Teléfono verificado";
+  else if (viajeEnCurso) estadoTelefono.textContent = "Tienes un viaje registrado. Puedes verificar tu teléfono al iniciar un nuevo viaje.";
+}
+
+function mensajeErrorSMS(error) {
+  const mensajes = {
+    "auth/invalid-phone-number": "Número incorrecto. Incluye el código de país, por ejemplo +1.",
+    "auth/invalid-verification-code": "Código incorrecto. Revisa tu SMS e inténtalo de nuevo.",
+    "auth/code-expired": "El código expiró. Solicita uno nuevo.",
+    "auth/session-expired": "El código expiró. Solicita uno nuevo.",
+    "auth/too-many-requests": "Demasiados intentos. Espera antes de volver a intentarlo.",
+    "auth/quota-exceeded": "La verificación SMS no está disponible en este momento. Inténtalo más tarde.",
+    "auth/operation-not-allowed": "El servicio SMS todavía no está habilitado.",
+    "auth/billing-not-enabled": "El servicio SMS todavía no está disponible.",
+    "auth/unauthorized-domain": "Este dominio no está autorizado para verificar teléfonos.",
+    "auth/captcha-check-failed": "No se pudo completar la comprobación de seguridad. Intenta nuevamente.",
+    "auth/network-request-failed": "No hay conexión. Revisa tu internet."
+  };
+  return mensajes[error.code] || "No se pudo verificar el teléfono. Inténtalo nuevamente.";
+}
+
+function limpiarCaptcha() {
+  if (recaptcha) {
+    recaptcha.clear();
+    recaptcha = null;
+  }
+  document.getElementById("recaptchaTelefono").replaceChildren();
+}
+
+function limpiarCodigo() {
+  confirmacionSMS = null;
+  numeroEnviado = "";
+  codigoSMS.value = "";
+  limpiarCaptcha();
+}
+
+telefono.addEventListener("input", () => {
+  if (numeroEnviado !== normalizarTelefono(telefono.value)) limpiarCodigo();
+  estadoTelefono.textContent = "Verifica tu número de teléfono.";
+  actualizarVerificacion();
+});
+
+onAuthStateChanged(auth, usuario => {
+  authLista = true;
+  if (usuario?.phoneNumber && !telefono.value) telefono.value = usuario.phoneNumber;
+  if (!viajeEnCurso && !telefonoVerificado() && !confirmacionSMS && !ocupadoSMS) {
+    estadoTelefono.textContent = "Verifica tu número de teléfono.";
+  }
+  actualizarVerificacion();
+});
+
+enviarCodigo.addEventListener("click", async () => {
+  if (!authLista || ocupadoSMS || viajeEnCurso || enviandoViaje || telefonoVerificado() || Date.now() < esperaReenvio) return;
+  const numero = normalizarTelefono(telefono.value);
+  if (!numero) {
+    estadoTelefono.textContent = "Escribe un número válido con su código de país (+1 para EE. UU.).";
+    return;
+  }
+  // No cambiar una sesión de conductor ni una sesión no telefónica autenticada.
+  if (auth.currentUser && !auth.currentUser.isAnonymous && !auth.currentUser.phoneNumber) {
+    estadoTelefono.textContent = "Abre la página del pasajero en un navegador o perfil separado de la cuenta del conductor.";
+    return;
+  }
+  ocupadoSMS = true;
+  actualizarVerificacion();
+  estadoTelefono.textContent = "Completando verificación de seguridad...";
+  try {
+    limpiarCodigo();
+    recaptcha = new RecaptchaVerifier(auth, "recaptchaTelefono", { size: "invisible" });
+    confirmacionSMS = await signInWithPhoneNumber(auth, numero, recaptcha);
+    numeroEnviado = numero;
+    esperaReenvio = Date.now() + 60000;
+    clearInterval(temporizadorSMS);
+    temporizadorSMS = setInterval(() => {
+      actualizarVerificacion();
+      if (Date.now() >= esperaReenvio) clearInterval(temporizadorSMS);
+    }, 1000);
+    estadoTelefono.textContent = "Código enviado al número " + numero + ".";
+    codigoSMS.value = "";
+  } catch (error) {
+    limpiarCodigo();
+    estadoTelefono.textContent = mensajeErrorSMS(error);
+    console.error("Envío SMS:", error.code);
+  } finally {
+    ocupadoSMS = false;
+    actualizarVerificacion();
+  }
+});
+
+confirmarCodigo.addEventListener("click", async () => {
+  if (!confirmacionSMS || ocupadoSMS || viajeEnCurso || numeroEnviado !== normalizarTelefono(telefono.value)) return;
+  const codigo = codigoSMS.value.trim();
+  if (!/^\d{6}$/.test(codigo)) {
+    estadoTelefono.textContent = "Ingresa los 6 dígitos del SMS.";
+    return;
+  }
+  ocupadoSMS = true;
+  actualizarVerificacion();
+  try {
+    const resultado = await confirmacionSMS.confirm(codigo);
+    if (resultado.user.phoneNumber !== numeroEnviado) throw new Error("Número no confirmado");
+    telefono.value = resultado.user.phoneNumber;
+    limpiarCodigo();
+    estadoTelefono.textContent = "✓ Teléfono verificado";
+  } catch (error) {
+    estadoTelefono.textContent = mensajeErrorSMS(error);
+    if (["auth/code-expired", "auth/session-expired"].includes(error.code)) limpiarCodigo();
+    console.error("Confirmación SMS:", error.code);
+  } finally {
+    ocupadoSMS = false;
+    actualizarVerificacion();
+  }
+});
 
 formulario.addEventListener("submit", async (e) => {
   e.preventDefault();
+
+  if (enviandoViaje || viajeEnCurso || ocupadoSMS || !telefonoVerificado()) {
+    estadoTelefono.textContent = "Verifica tu teléfono antes de solicitar un viaje.";
+    actualizarVerificacion();
+    return;
+  }
 
   const precio = window.precioViaje;
 
@@ -358,19 +534,22 @@ formulario.addEventListener("submit", async (e) => {
     return;
   }
 
-  boton.disabled = true;
+  enviandoViaje = true;
+  actualizarVerificacion();
   boton.textContent = "ENVIANDO SOLICITUD...";
 
   try {
     await auth.authStateReady();
 
-    const usuario = auth.currentUser ||
-      (await signInAnonymously(auth)).user;
+    const usuario = auth.currentUser;
+    if (!usuario?.phoneNumber || usuario.phoneNumber !== normalizarTelefono(telefono.value)) {
+      throw new Error("Verifica tu teléfono antes de solicitar un viaje.");
+    }
 
     const viajeRef = await addDoc(collection(db, "viajes"), {
       pasajeroId: usuario.uid,
       nombre: document.getElementById("nombre").value.trim(),
-      telefono: document.getElementById("telefono").value.trim(),
+      telefono: usuario.phoneNumber,
       recogida: document.getElementById("recogida").value,
       destino: document.getElementById("destino").value,
       pago: document.getElementById("pago").value,
@@ -379,6 +558,9 @@ formulario.addEventListener("submit", async (e) => {
       estado: "pendiente",
       fecha: serverTimestamp()
     });
+    viajeEnCurso = true;
+    localStorage.setItem("viajeActivo", viajeRef.id);
+    recuperarViaje();
     try {
   const idToken = await usuario.getIdToken();
 
@@ -402,8 +584,6 @@ formulario.addEventListener("submit", async (e) => {
 } catch (error) {
   alert("Viaje creado, pero falló la notificación: " + error.message);
 }
-localStorage.setItem("viajeActivo", viajeRef.id);
-recuperarViaje();
     alert("Solicitud enviada al conductor correctamente.");
 const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
   if (doc.exists() && doc.data().estado === "aceptado") {
@@ -414,9 +594,10 @@ const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
   console.error("Error de seguimiento:", error);
 });
   } catch (error) {
-    alert("Error: " + error.code);
+    alert("Error: " + (error.code || error.message));
   } finally {
-    boton.disabled = false;
+    enviandoViaje = false;
+    actualizarVerificacion();
     boton.textContent = "SOLICITAR VIAJE";
   }
 });
@@ -534,16 +715,27 @@ async function recuperarViaje() {
     marcadorConductor = null;
   }
 
-  if (!viajeId || !auth.currentUser) return;
+  if (!viajeId) return;
+  if (!auth.currentUser) {
+    estadoTelefono.textContent = "No hay sesión para recuperar este viaje. Abre la aplicación desde el navegador donde lo solicitaste.";
+    return;
+  }
 
   escuchaViaje = onSnapshot(
     doc(db, "viajes", viajeId),
     (datos) => {
-      if (!datos.exists()) return;
+      if (!datos.exists()) {
+        localStorage.removeItem("viajeActivo");
+        viajeEnCurso = false;
+        actualizarVerificacion();
+        return;
+      }
 
       const viaje = datos.data();
 
       mostrarEstadoViaje(viaje.estado);
+      if (viaje.telefono && !telefono.value) telefono.value = viaje.telefono;
+      actualizarVerificacion();
 
       const activo = [
         "aceptado",
@@ -607,11 +799,12 @@ function mostrarEstadoViaje(estado) {
     iniciado: "🚗 Viaje en progreso",
     finalizado: "✅ Viaje finalizado",
     cancelado: "❌ Viaje cancelado",
+    rechazado: "❌ El conductor no pudo aceptar tu viaje",
   };
 
     mensaje.textContent = estados[estado] || estado;
   const nuevo = document.getElementById("nuevoViaje");
-nuevo.style.display = ["finalizado", "cancelado"].includes(estado) ? "block" : "none";
+nuevo.style.display = ["finalizado", "cancelado", "rechazado"].includes(estado) ? "block" : "none";
 
 nuevo.onclick = () => {
   localStorage.removeItem("viajeActivo");
