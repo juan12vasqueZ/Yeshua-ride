@@ -18,6 +18,11 @@ button{background:gold;color:black;font-weight:bold}
 #estado{color:#a7f3d0}
 .resumen{background:#243247;padding:15px;border-radius:15px;margin:15px 0}
 #precio{font-size:36px;color:gold;font-weight:bold}
+[hidden]{display:none!important}
+button:disabled{opacity:.55;cursor:not-allowed}
+#cuentaPasajero h2{margin:4px 0 14px;font-size:20px}
+#cuentaPasajero p{text-align:left}
+#estadoCorreo{color:#a7f3d0;overflow-wrap:anywhere}
 </style>
 <link rel="manifest" href="./manifest-pasajero.webmanifest">
 <meta name="theme-color" content="#101827">
@@ -53,10 +58,34 @@ button{background:gold;color:black;font-weight:bold}
   <p id="mensajeViaje">Esperando conductor...</p>
   <button type="button" id="nuevoViaje" style="display:none;">🚘 NUEVO VIAJE</button>
   <button type="button" id="cancelarViaje" style="display:none;background:red;color:white;">CANCELAR VIAJE</button>
-</div><h2>Solicita tu viaje</h2>
+</div>
+<section id="cuentaPasajero" class="resumen" aria-label="Cuenta del pasajero">
+  <h2>Verifica tu correo electrónico</h2>
+  <div id="accesoCorreo">
+    <label for="correoPasajero">Correo electrónico</label>
+    <input id="correoPasajero" type="email" autocomplete="email" placeholder="tu@correo.com">
+    <label for="clavePasajero">Contraseña (mínimo 6 caracteres)</label>
+    <input id="clavePasajero" type="password" autocomplete="current-password" minlength="6" placeholder="Tu contraseña">
+    <button type="button" id="crearCuenta" disabled>CREAR CUENTA</button>
+    <button type="button" id="entrarCuenta" class="azul" disabled>INICIAR SESIÓN</button>
+    <button type="button" id="recuperarClave" class="azul" disabled>OLVIDÉ MI CONTRASEÑA</button>
+  </div>
+  <div id="correoPendiente" hidden>
+    <p style="overflow-wrap:anywhere">Correo de tu cuenta: <strong id="correoDestino"></strong></p>
+    <p>Revisa tu bandeja de entrada y abre el enlace de verificación. Si no aparece, busca en correo no deseado.</p>
+    <button type="button" id="comprobarCorreo">YA VERIFIQUÉ MI CORREO</button>
+    <button type="button" id="reenviarCorreo" class="azul">REENVIAR CORREO</button>
+    <p id="estadoEnvioCorreo" role="status" aria-live="polite"></p>
+    <small>Si escribiste mal tu correo, cierra sesión y crea una cuenta con la dirección correcta.</small>
+  </div>
+  <p id="estadoCorreo" role="status" aria-live="polite">Conectando...</p>
+  <button type="button" id="salirCuenta" class="azul" hidden>CERRAR SESIÓN</button>
+</section>
+<h2>Solicita tu viaje</h2>
 <form id="formularioViaje">
 <input id="nombre" placeholder="Nombre completo" required>
-<input id="telefono" type="tel" placeholder="Número de teléfono" required>
+<label for="telefono">Teléfono de contacto (obligatorio)</label>
+<input id="telefono" type="tel" autocomplete="tel" placeholder="Número de teléfono" required>
 <input id="recogida" placeholder="Punto de recogida" readonly required>
 <input id="destino" placeholder="Destino" readonly required>
 
@@ -66,7 +95,7 @@ button{background:gold;color:black;font-weight:bold}
 <option>Tarjeta</option>
 </select>
 
-<button id="solicitarViaje" type="submit">SOLICITAR VIAJE</button>
+<button id="solicitarViaje" type="submit" disabled>SOLICITAR VIAJE</button>
 </form>
 <p>© Transportes Yeshua</p>
 </main>
@@ -325,7 +354,7 @@ mapa.attributionControl.addAttribution("© Geoapify");
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc, runTransaction } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, reload, signOut } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBNqm4fKxhKUgZic0V4WKFBOrHCsbmALkI",
@@ -336,7 +365,10 @@ const firebaseConfig = {
   appId: "1:163083567800:web:368f8c6b6d34aaced0ea4d"
 };
 
-const app = initializeApp(firebaseConfig);
+// Un viaje de la versión anterior conserva su sesión y documento original.
+// Las nuevas cuentas de pasajero no comparten sesión con el panel del conductor.
+const viajeLegado = !!localStorage.getItem("viajeActivo") && localStorage.getItem("viajeAuthVersion") !== "email-v1";
+const app = viajeLegado ? initializeApp(firebaseConfig) : initializeApp(firebaseConfig, "pasajero-correo");
 const db = getFirestore(app);
 const auth = getAuth(app);
 
@@ -347,9 +379,194 @@ console.log("Firebase inicializado");
 
 const formulario = document.getElementById("formularioViaje");
 const boton = document.getElementById("solicitarViaje");
+const elementos = id => document.getElementById(id);
+const correo = elementos("correoPasajero");
+const clavePasajero = elementos("clavePasajero");
+const accesoCorreo = elementos("accesoCorreo");
+const correoPendiente = elementos("correoPendiente");
+const estadoCorreo = elementos("estadoCorreo");
+const correoDestino = elementos("correoDestino");
+const estadoEnvioCorreo = elementos("estadoEnvioCorreo");
+const crearCuenta = elementos("crearCuenta");
+const entrarCuenta = elementos("entrarCuenta");
+const recuperarClave = elementos("recuperarClave");
+const comprobarCorreo = elementos("comprobarCorreo");
+const reenviarCorreo = elementos("reenviarCorreo");
+const salirCuenta = elementos("salirCuenta");
+let authLista = false;
+let ocupadoCuenta = false;
+let enviandoViaje = false;
+let viajeEnCurso = !!localStorage.getItem("viajeActivo");
+let siguienteCorreo = 0;
+let relojCorreo = null;
+
+function correoVerificado() {
+  return !viajeLegado && !!auth.currentUser?.email && auth.currentUser.emailVerified === true;
+}
+
+function actualizarCuenta() {
+  const usuario = auth.currentUser;
+  const verificado = correoVerificado();
+  const espera = Math.max(0, Math.ceil((siguienteCorreo - Date.now()) / 1000));
+  const bloqueado = !authLista || ocupadoCuenta || enviandoViaje || viajeEnCurso;
+  accesoCorreo.hidden = viajeEnCurso || !!usuario;
+  correoPendiente.hidden = viajeEnCurso || !usuario || verificado;
+  correoDestino.textContent = usuario?.email || "";
+  salirCuenta.hidden = !usuario || viajeEnCurso;
+  salirCuenta.disabled = bloqueado;
+  crearCuenta.disabled = bloqueado;
+  entrarCuenta.disabled = bloqueado;
+  recuperarClave.disabled = bloqueado;
+  comprobarCorreo.disabled = bloqueado;
+  reenviarCorreo.disabled = bloqueado || espera > 0;
+  reenviarCorreo.textContent = espera > 0 ? "REENVIAR EN " + espera + " s" : "REENVIAR CORREO";
+  correo.disabled = bloqueado;
+  clavePasajero.disabled = bloqueado;
+  boton.disabled = bloqueado || !verificado;
+  if (viajeEnCurso) estadoCorreo.textContent = "Hay un viaje registrado. Al terminarlo podrás solicitar uno nuevo.";
+  else if (verificado) estadoCorreo.textContent = "✓ Correo electrónico verificado";
+}
+
+function mensajeErrorCorreo(error) {
+  const mensajes = {
+    "auth/invalid-email": "Escribe un correo electrónico válido.",
+    "auth/email-already-in-use": "Ya existe una cuenta con este correo. Inicia sesión o recupera tu contraseña.",
+    "auth/weak-password": "La contraseña debe tener al menos 6 caracteres.",
+    "auth/invalid-credential": "Correo o contraseña incorrectos. Si no tienes cuenta, créala.",
+    "auth/wrong-password": "Correo o contraseña incorrectos.",
+    "auth/user-not-found": "No se pudo iniciar sesión. Verifica tus datos.",
+    "auth/user-disabled": "Esta cuenta no está disponible.",
+    "auth/too-many-requests": "Demasiados intentos. Espera antes de intentarlo nuevamente.",
+    "auth/network-request-failed": "Revisa tu conexión a internet.",
+    "auth/operation-not-allowed": "El acceso por correo todavía no está habilitado.",
+    "auth/requires-recent-login": "Inicia sesión nuevamente."
+  };
+  return mensajes[error.code] || "No se pudo completar la operación. Inténtalo nuevamente.";
+}
+
+function comenzarEsperaCorreo() {
+  siguienteCorreo = Date.now() + 60000;
+  clearInterval(relojCorreo);
+  relojCorreo = setInterval(() => {
+    actualizarCuenta();
+    if (Date.now() >= siguienteCorreo) clearInterval(relojCorreo);
+  }, 1000);
+}
+
+async function ejecutarCuenta(accion) {
+  if (!authLista || ocupadoCuenta || viajeEnCurso || enviandoViaje) return;
+  ocupadoCuenta = true;
+  actualizarCuenta();
+  try { await accion(); }
+  catch (error) {
+    estadoCorreo.textContent = mensajeErrorCorreo(error);
+    console.error("Cuenta pasajero:", error.code || error.message);
+  }
+  finally {
+    ocupadoCuenta = false;
+    actualizarCuenta();
+  }
+}
+
+function datosCuenta() {
+  const email = correo.value.trim();
+  const password = clavePasajero.value;
+  if (!email || !correo.checkValidity()) { estadoCorreo.textContent = "Escribe un correo válido."; return null; }
+  if (password.length < 6) { estadoCorreo.textContent = "Escribe una contraseña de al menos 6 caracteres."; return null; }
+  return {email, password};
+}
+
+async function enviarVerificacionActual() {
+  const usuario = auth.currentUser;
+  if (!usuario || usuario.emailVerified || Date.now() < siguienteCorreo) return;
+  estadoEnvioCorreo.textContent = "Solicitando el enlace de verificación...";
+  try {
+    await sendEmailVerification(usuario);
+    comenzarEsperaCorreo();
+    estadoEnvioCorreo.textContent = "Firebase aceptó el envío. Revisa tu bandeja de entrada y correo no deseado. Esto no confirma que haya llegado.";
+    estadoCorreo.textContent = "Esperando verificación del correo.";
+  } catch (error) {
+    estadoEnvioCorreo.textContent = "Error al enviar: " + mensajeErrorCorreo(error) + (error.code ? " (" + error.code + ")" : "");
+    throw error;
+  }
+}
+
+crearCuenta.onclick = () => ejecutarCuenta(async () => {
+  if (auth.currentUser) return;
+  const datos = datosCuenta();
+  if (!datos) return;
+  await createUserWithEmailAndPassword(auth, datos.email, datos.password);
+  clavePasajero.value = "";
+  await enviarVerificacionActual();
+});
+
+entrarCuenta.onclick = () => ejecutarCuenta(async () => {
+  if (auth.currentUser) return;
+  const datos = datosCuenta();
+  if (!datos) return;
+  const resultado = await signInWithEmailAndPassword(auth, datos.email, datos.password);
+  clavePasajero.value = "";
+  await reload(resultado.user);
+  if (resultado.user.emailVerified) await resultado.user.getIdToken(true);
+  else estadoCorreo.textContent = "Verifica tu correo antes de solicitar un viaje.";
+});
+
+recuperarClave.onclick = () => ejecutarCuenta(async () => {
+  const email = correo.value.trim();
+  if (!email || !correo.checkValidity()) { estadoCorreo.textContent = "Escribe tu correo electrónico."; return; }
+  await sendPasswordResetEmail(auth, email);
+  estadoCorreo.textContent = "Si existe una cuenta con ese correo, recibirás un enlace para restablecer la contraseña.";
+});
+
+comprobarCorreo.onclick = () => ejecutarCuenta(async () => {
+  if (!auth.currentUser) return;
+  await reload(auth.currentUser);
+  if (auth.currentUser.emailVerified) await auth.currentUser.getIdToken(true);
+  else estadoCorreo.textContent = "Aún no está verificado. Abre primero el enlace que recibiste.";
+});
+
+reenviarCorreo.onclick = () => ejecutarCuenta(enviarVerificacionActual);
+salirCuenta.onclick = () => ejecutarCuenta(async () => {
+  await signOut(auth);
+  correo.value = "";
+  clavePasajero.value = "";
+  siguienteCorreo = 0;
+  estadoEnvioCorreo.textContent = "";
+  estadoCorreo.textContent = "Puedes iniciar sesión o crear una cuenta.";
+});
+
+onAuthStateChanged(auth, usuario => {
+  authLista = true;
+  if (!ocupadoCuenta && !viajeEnCurso && !correoVerificado()) {
+    estadoCorreo.textContent = usuario ? "Verifica tu correo electrónico." : "Crea una cuenta o inicia sesión para solicitar viajes.";
+  }
+  actualizarCuenta();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !viajeEnCurso && auth.currentUser?.email && !auth.currentUser.emailVerified) {
+    ejecutarCuenta(async () => {
+      const usuario = auth.currentUser;
+      if (!usuario) return;
+      await reload(usuario);
+      if (usuario.emailVerified) await usuario.getIdToken(true);
+    });
+  }
+});
 
 formulario.addEventListener("submit", async (e) => {
   e.preventDefault();
+
+  if (!correoVerificado() || enviandoViaje || viajeEnCurso || ocupadoCuenta) {
+    estadoCorreo.textContent = "Verifica tu correo antes de solicitar un viaje.";
+    actualizarCuenta();
+    return;
+  }
+  const telefonoContacto = document.getElementById("telefono").value.trim();
+  if (!/^[+\d\s().-]{7,25}$/.test(telefonoContacto) || telefonoContacto.replace(/\D/g,"").length < 7) {
+    alert("Escribe un número de teléfono válido.");
+    return;
+  }
 
   const precio = window.precioViaje;
 
@@ -358,19 +575,21 @@ formulario.addEventListener("submit", async (e) => {
     return;
   }
 
-  boton.disabled = true;
+  enviandoViaje = true;
+  actualizarCuenta();
   boton.textContent = "ENVIANDO SOLICITUD...";
 
   try {
     await auth.authStateReady();
 
-    const usuario = auth.currentUser ||
-      (await signInAnonymously(auth)).user;
+    const usuario = auth.currentUser;
+    if (!usuario?.email || !usuario.emailVerified) throw new Error("Primero verifica tu correo.");
+    await usuario.getIdToken(true);
 
     const viajeRef = await addDoc(collection(db, "viajes"), {
       pasajeroId: usuario.uid,
       nombre: document.getElementById("nombre").value.trim(),
-      telefono: document.getElementById("telefono").value.trim(),
+      telefono: telefonoContacto,
       recogida: document.getElementById("recogida").value,
       destino: document.getElementById("destino").value,
       pago: document.getElementById("pago").value,
@@ -379,6 +598,10 @@ formulario.addEventListener("submit", async (e) => {
       estado: "pendiente",
       fecha: serverTimestamp()
     });
+    viajeEnCurso = true;
+    localStorage.setItem("viajeAuthVersion", "email-v1");
+    localStorage.setItem("viajeActivo", viajeRef.id);
+    recuperarViaje();
     try {
   const idToken = await usuario.getIdToken();
 
@@ -402,8 +625,6 @@ formulario.addEventListener("submit", async (e) => {
 } catch (error) {
   alert("Viaje creado, pero falló la notificación: " + error.message);
 }
-localStorage.setItem("viajeActivo", viajeRef.id);
-recuperarViaje();
     alert("Solicitud enviada al conductor correctamente.");
 const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
   if (doc.exists() && doc.data().estado === "aceptado") {
@@ -414,9 +635,10 @@ const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
   console.error("Error de seguimiento:", error);
 });
   } catch (error) {
-    alert("Error: " + error.code);
+    alert("Error: " + (error.code || error.message));
   } finally {
-    boton.disabled = false;
+    enviandoViaje = false;
+    actualizarCuenta();
     boton.textContent = "SOLICITAR VIAJE";
   }
 });
@@ -534,12 +756,21 @@ async function recuperarViaje() {
     marcadorConductor = null;
   }
 
-  if (!viajeId || !auth.currentUser) return;
+  if (!viajeId) return;
+  if (!auth.currentUser) {
+    estadoCorreo.textContent = "No se encontró la sesión del viaje registrado. Abre desde el navegador original.";
+    return;
+  }
 
   escuchaViaje = onSnapshot(
     doc(db, "viajes", viajeId),
     (datos) => {
-      if (!datos.exists()) return;
+      if (!datos.exists()) {
+        localStorage.removeItem("viajeActivo");
+        localStorage.removeItem("viajeAuthVersion");
+        location.reload();
+        return;
+      }
 
       const viaje = datos.data();
 
@@ -607,14 +838,16 @@ function mostrarEstadoViaje(estado) {
     iniciado: "🚗 Viaje en progreso",
     finalizado: "✅ Viaje finalizado",
     cancelado: "❌ Viaje cancelado",
+    rechazado: "❌ El conductor no pudo aceptar tu viaje",
   };
 
     mensaje.textContent = estados[estado] || estado;
   const nuevo = document.getElementById("nuevoViaje");
-nuevo.style.display = ["finalizado", "cancelado"].includes(estado) ? "block" : "none";
+nuevo.style.display = ["finalizado", "cancelado", "rechazado"].includes(estado) ? "block" : "none";
 
 nuevo.onclick = () => {
   localStorage.removeItem("viajeActivo");
+  localStorage.removeItem("viajeAuthVersion");
   location.reload();
 };const cancelar = document.getElementById("cancelarViaje");
 
