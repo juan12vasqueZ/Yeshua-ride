@@ -71,9 +71,12 @@ button:disabled{opacity:.55;cursor:not-allowed}
     <button type="button" id="recuperarClave" class="azul" disabled>OLVIDÉ MI CONTRASEÑA</button>
   </div>
   <div id="correoPendiente" hidden>
+    <p style="overflow-wrap:anywhere">Correo de tu cuenta: <strong id="correoDestino"></strong></p>
     <p>Revisa tu bandeja de entrada y abre el enlace de verificación. Si no aparece, busca en correo no deseado.</p>
     <button type="button" id="comprobarCorreo">YA VERIFIQUÉ MI CORREO</button>
     <button type="button" id="reenviarCorreo" class="azul">REENVIAR CORREO</button>
+    <p id="estadoEnvioCorreo" role="status" aria-live="polite"></p>
+    <small>Si escribiste mal tu correo, cierra sesión y crea una cuenta con la dirección correcta.</small>
   </div>
   <p id="estadoCorreo" role="status" aria-live="polite">Conectando...</p>
   <button type="button" id="salirCuenta" class="azul" hidden>CERRAR SESIÓN</button>
@@ -382,6 +385,8 @@ const clavePasajero = elementos("clavePasajero");
 const accesoCorreo = elementos("accesoCorreo");
 const correoPendiente = elementos("correoPendiente");
 const estadoCorreo = elementos("estadoCorreo");
+const correoDestino = elementos("correoDestino");
+const estadoEnvioCorreo = elementos("estadoEnvioCorreo");
 const crearCuenta = elementos("crearCuenta");
 const entrarCuenta = elementos("entrarCuenta");
 const recuperarClave = elementos("recuperarClave");
@@ -406,6 +411,7 @@ function actualizarCuenta() {
   const bloqueado = !authLista || ocupadoCuenta || enviandoViaje || viajeEnCurso;
   accesoCorreo.hidden = viajeEnCurso || !!usuario;
   correoPendiente.hidden = viajeEnCurso || !usuario || verificado;
+  correoDestino.textContent = usuario?.email || "";
   salirCuenta.hidden = !usuario || viajeEnCurso;
   salirCuenta.disabled = bloqueado;
   crearCuenta.disabled = bloqueado;
@@ -473,9 +479,16 @@ function datosCuenta() {
 async function enviarVerificacionActual() {
   const usuario = auth.currentUser;
   if (!usuario || usuario.emailVerified || Date.now() < siguienteCorreo) return;
-  await sendEmailVerification(usuario);
-  comenzarEsperaCorreo();
-  estadoCorreo.textContent = "Enlace enviado. Revisa tu correo electrónico.";
+  estadoEnvioCorreo.textContent = "Solicitando el enlace de verificación...";
+  try {
+    await sendEmailVerification(usuario);
+    comenzarEsperaCorreo();
+    estadoEnvioCorreo.textContent = "Firebase aceptó el envío. Revisa tu bandeja de entrada y correo no deseado. Esto no confirma que haya llegado.";
+    estadoCorreo.textContent = "Esperando verificación del correo.";
+  } catch (error) {
+    estadoEnvioCorreo.textContent = "Error al enviar: " + mensajeErrorCorreo(error) + (error.code ? " (" + error.code + ")" : "");
+    throw error;
+  }
 }
 
 crearCuenta.onclick = () => ejecutarCuenta(async () => {
@@ -518,6 +531,7 @@ salirCuenta.onclick = () => ejecutarCuenta(async () => {
   correo.value = "";
   clavePasajero.value = "";
   siguienteCorreo = 0;
+  estadoEnvioCorreo.textContent = "";
   estadoCorreo.textContent = "Puedes iniciar sesión o crear una cuenta.";
 });
 
@@ -531,7 +545,12 @@ onAuthStateChanged(auth, usuario => {
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !viajeEnCurso && auth.currentUser?.email && !auth.currentUser.emailVerified) {
-    comprobarCorreo.click();
+    ejecutarCuenta(async () => {
+      const usuario = auth.currentUser;
+      if (!usuario) return;
+      await reload(usuario);
+      if (usuario.emailVerified) await usuario.getIdToken(true);
+    });
   }
 });
 
