@@ -338,7 +338,89 @@ const cancelarEscucha = onSnapshot(viajeRef, (doc) => {
     boton.textContent = "SOLICITAR VIAJE";
   }
 });
-let marcadorConductor = null;
+let rutaConductor = null;
+let claveRutaConductor = "";
+let ultimaRuta = 0;
+let ultimaPosicionRuta = null;
+let versionRuta = 0;
+
+function limpiarRutaConductor() {
+  versionRuta++;
+  if (rutaConductor) mapa.removeLayer(rutaConductor);
+  rutaConductor = null;
+  claveRutaConductor = "";
+  ultimaRuta = 0;
+  ultimaPosicionRuta = null;
+}
+
+async function actualizarRutaConductor(viaje, id) {
+  if (!["aceptado", "iniciado"].includes(viaje.estado)) {
+    limpiarRutaConductor();
+    return;
+  }
+
+  const a = {
+    lat: viaje.conductorLat,
+    lng: viaje.conductorLng
+  };
+
+  const b = viaje.estado === "iniciado"
+    ? {lat: viaje.destinoLat, lng: viaje.destinoLng}
+    : {lat: viaje.recogidaLat, lng: viaje.recogidaLng};
+
+  if (![a.lat, a.lng, b.lat, b.lng].every(Number.isFinite)) {
+    limpiarRutaConductor();
+    return;
+  }
+
+  const clave = id + ":" + viaje.estado + ":" + b.lat + "," + b.lng;
+
+  if (clave !== claveRutaConductor) {
+    limpiarRutaConductor();
+    claveRutaConductor = clave;
+  }
+
+  const posicion = [a.lat, a.lng];
+
+  if (Date.now() - ultimaRuta < 30000) return;
+
+  if (ultimaPosicionRuta &&
+      mapa.distance(posicion, ultimaPosicionRuta) < 100) return;
+
+  ultimaRuta = Date.now();
+  ultimaPosicionRuta = posicion;
+
+  const version = ++versionRuta;
+
+  try {
+    const resultado = await window.obtenerRutaGeoapify(a, b);
+
+    if (version !== versionRuta) return;
+
+    const primeraRuta = !rutaConductor;
+
+    if (rutaConductor) mapa.removeLayer(rutaConductor);
+
+    rutaConductor = L.geoJSON(resultado.geometry, {
+      style: {color: "#16a34a", weight: 6}
+    }).addTo(mapa);
+
+    if (primeraRuta) {
+      mapa.fitBounds(rutaConductor.getBounds(), {
+        padding: [30, 30]
+      });
+    }
+
+  } catch (error) {
+    if (version === versionRuta) {
+      if (rutaConductor) mapa.removeLayer(rutaConductor);
+      rutaConductor = null;
+      ultimaPosicionRuta = null;
+    }
+    console.error("Error calculando ruta del conductor", error);
+  }
+}
+  let marcadorConductor = null;
 let escuchaViaje = null;
 
 async function recuperarViaje() {
@@ -372,7 +454,7 @@ async function recuperarViaje() {
         "llegado",
         "iniciado"
       ].includes(viaje.estado);
-
+actualizarRutaConductor(viaje, datos.id);
       if (
         activo &&
         Number.isFinite(viaje.conductorLat) &&
