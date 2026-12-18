@@ -185,6 +185,12 @@ throw new Error('Sin ruta');
 }
 
 const viaje=datos.routes[0];
+  window.puntosRuta = {
+  recogidaLat: Number(a.lat),
+  recogidaLng: Number(a.lng),
+  destinoLat: Number(b.lat),
+  destinoLng: Number(b.lng)
+};
 const millas=viaje.distance/1609.344;
 const minutos=Math.ceil(viaje.duration/60);
 
@@ -269,6 +275,7 @@ formulario.addEventListener("submit", async (e) => {
       destino: document.getElementById("destino").value,
       pago: document.getElementById("pago").value,
       precio: precio,
+      ...window.puntosRuta,
       estado: "pendiente",
       fecha: serverTimestamp()
     });
