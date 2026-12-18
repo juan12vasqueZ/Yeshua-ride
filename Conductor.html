@@ -202,7 +202,33 @@ const p=document.createElement("p");
 p.textContent=t;
 tarjeta.appendChild(p);
 });
+if (["aceptado", "llegado", "iniciado"].includes(d.estado)) {
+  const direccion = d.estado === "iniciado" ? d.destino : d.recogida;
 
+  if (direccion) {
+    const destinoGPS = encodeURIComponent(direccion);
+
+    const google = document.createElement("button");
+    google.textContent = "📍 GOOGLE MAPS";
+    google.className = "verde";
+    google.onclick = () => window.open(
+      "https://www.google.com/maps/dir/?api=1&destination=" + destinoGPS + "&travelmode=driving&dir_action=navigate",
+      "_blank",
+      "noopener"
+    );
+    tarjeta.appendChild(google);
+
+    const waze = document.createElement("button");
+    waze.textContent = "🚙 WAZE";
+    waze.className = "verde";
+    waze.onclick = () => window.open(
+      "https://waze.com/ul?q=" + destinoGPS + "&navigate=yes",
+      "_blank",
+      "noopener"
+    );
+    tarjeta.appendChild(waze);
+  }
+}
 if(!d.estado||d.estado==="pendiente"){
 ["Aceptar","Rechazar"].forEach(accion=>{
 const boton=document.createElement("button");
