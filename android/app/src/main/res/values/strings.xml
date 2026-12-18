@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Transportes Yeshua</string>
+    <string name="load_error">No se pudo conectar con Transportes Yeshua. Comprueba tu conexión a internet.</string>
+    <string name="retry">Volver a intentar</string>
+</resources>
