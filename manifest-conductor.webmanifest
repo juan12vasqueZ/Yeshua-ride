@@ -1,0 +1,25 @@
+{
+  "id": "./Conductor.html",
+  "name": "Transportes Yeshua - Conductor",
+  "short_name": "Yeshua Conductor",
+  "lang": "es",
+  "start_url": "./Conductor.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#101827",
+  "icons": [
+    {
+      "src": "./icons/conductor-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/conductor-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
