@@ -457,11 +457,13 @@ formulario.addEventListener("submit", async (e) => {
   actualizarSolicitud();
   boton.textContent = "ENVIANDO SOLICITUD...";
 
+  let etapa = "autenticación";
   try {
     await auth.authStateReady();
 
     // Firebase crea una sesión privada de invitado sin pedir correo ni contraseña.
     const usuario = auth.currentUser || (await signInAnonymously(auth)).user;
+    etapa = "guardar viaje";
 
     const viajeRef = await addDoc(collection(db, "viajes"), {
       pasajeroId: usuario.uid,
@@ -506,11 +508,24 @@ formulario.addEventListener("submit", async (e) => {
     alert("Solicitud enviada al conductor correctamente.");
 
   } catch (error) {
-    const mensaje = error.code === "auth/operation-not-allowed"
-      ? "El acceso de invitados no está disponible temporalmente. Intenta más tarde."
-      : "No se pudo solicitar el viaje. Intenta nuevamente.";
-    mostrarAviso(mensaje);
-    console.error("Error al solicitar viaje:", error.code || error.message);
+    const codigo = typeof error.code === "string" ? error.code : "";
+    const mensajes = {
+      "auth/operation-not-allowed": "Firebase no tiene habilitado el acceso de invitados.",
+      "auth/admin-restricted-operation": "Firebase restringe el acceso de invitados.",
+      "auth/network-request-failed": "No se pudo conectar con Firebase. Comprueba tu conexión.",
+      "auth/too-many-requests": "Demasiados intentos de acceso. Espera unos minutos.",
+      "auth/unauthorized-domain": "El dominio de la aplicación no está autorizado en Firebase.",
+      "auth/user-disabled": "La cuenta de acceso está deshabilitada.",
+      "permission-denied": "Firebase rechazó los permisos para guardar el viaje.",
+      "firestore/permission-denied": "Firebase rechazó los permisos para guardar el viaje.",
+      "unauthenticated": "Firebase no reconoció la sesión de pasajero.",
+      "unavailable": "Firebase no está disponible temporalmente. Comprueba tu conexión."
+    };
+    const mensaje = mensajes[codigo] || "No se pudo solicitar el viaje. Intenta nuevamente.";
+    // Mostrar únicamente el código técnico, nunca datos del pasajero o credenciales.
+    const referencia = /^[a-z0-9/-]{1,80}$/.test(codigo) ? codigo : "sin-código";
+    mostrarAviso(mensaje + " (" + etapa + ": " + referencia + ")");
+    console.error("Error al solicitar viaje:", etapa, referencia);
   } finally {
     enviandoViaje = false;
     actualizarSolicitud();
