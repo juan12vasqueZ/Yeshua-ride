@@ -331,7 +331,7 @@ try {
 const millas=viaje.distance/1609.344;
 const minutos=Math.ceil(viaje.duration/60);
 
-const precio=Math.round(Number((10+Math.max(0,millas-2)*2.73).toFixed(2)));
+const precio=Math.round(Number((10+Math.max(0,millas-2)*2.73).toFixed(2)))+(millas>2.5?1:0);
 
 document.getElementById('distancia').textContent=
 millas.toFixed(2)+' millas';
