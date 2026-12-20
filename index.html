@@ -331,7 +331,7 @@ try {
 const millas=viaje.distance/1609.344;
 const minutos=Math.ceil(viaje.duration/60);
 
-const precio=10+Math.max(0,millas-2)*2.73;
+const precio=Math.round(Number((10+Math.max(0,millas-2)*2.73).toFixed(2)));
 
 document.getElementById('distancia').textContent=
 millas.toFixed(2)+' millas';
@@ -340,8 +340,8 @@ document.getElementById('tiempo').textContent=
 minutos+' minutos';
 
 document.getElementById('precio').textContent=
-'$'+precio.toFixed(2);
-window.precioViaje = Number(precio.toFixed(2));
+'$'+precio;
+window.precioViaje = precio;
 ruta=L.geoJSON(viaje.geometry,{
 interactive:false,
 style:{color:'#2563eb',weight:5}
@@ -611,7 +611,7 @@ function mostrarPuntosGuardados(viaje,id){
   }
   if(ubicaciones.length>1)mapa.fitBounds(L.latLngBounds(ubicaciones),{padding:[30,30],maxZoom:17,animate:false});
   else if(ubicaciones.length===1)mapa.setView(ubicaciones[0],16);
-  if(Number.isFinite(viaje.precio))elementos("precio").textContent="$"+viaje.precio.toFixed(2);
+  if(Number.isFinite(viaje.precio))elementos("precio").textContent="$"+(Number.isInteger(viaje.precio)?viaje.precio:viaje.precio.toFixed(2));
 }
 
 function moverCarro(pos){
