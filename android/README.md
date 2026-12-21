@@ -2,7 +2,8 @@
 
 Aplicación Android que carga el servicio HTTPS de pasajeros en un WebView con acceso de ubicación previa autorización del usuario. La aplicación de conductor permanece separada.
 
-- Paquete: com.transportesyeshua.pasajero
+- Paquete de Google Play (applicationId): com.transportesyeshua.app
+- Namespace del código Java: com.transportesyeshua.pasajero
 - Target SDK 36, mínimo 26.
 - Gradle 8.13 / JDK 17.
 - Compilación: `gradle :app:lintRelease :app:assembleDebug :app:bundleRelease` desde android/.
