@@ -65,6 +65,8 @@ button:disabled{opacity:.55}
 <div class="tarjeta">
 <p>Tu disponibilidad</p>
 <button id="disponible" class="verde">DISPONIBLE</button>
+<button id="sonidoSolicitudes" type="button" class="azul" aria-pressed="false">🔊 ACTIVAR Y PROBAR SONIDO</button>
+<p id="estadoSonidoSolicitudes" role="status" style="font-size:13px;color:#cbd5e1">Actívalo para escuchar nuevas solicitudes mientras el panel esté abierto.</p>
 </div>
 
 <div class="tarjeta" id="panelGPS" hidden>
@@ -172,6 +174,82 @@ botonNotificaciones.onclick = async () => {
 const el=id=>document.getElementById(id);
 let cancelar=null;
 let disponible=true;
+// Aviso original de solicitudes: solo se reproduce en el panel autorizado.
+let contextoAviso=null, sonidoActivo=false, activandoSonido=false;
+let solicitudesObservadas=null;
+const botonSonido=el("sonidoSolicitudes");
+const estadoSonido=el("estadoSonidoSolicitudes");
+function mostrarEstadoSonido(mensaje){
+  botonSonido.textContent=sonidoActivo?"🔇 DESACTIVAR SONIDO":"🔊 ACTIVAR Y PROBAR SONIDO";
+  botonSonido.setAttribute("aria-pressed",String(sonidoActivo));
+  estadoSonido.textContent=mensaje;
+}
+function cerrarContextoAviso(){
+  const anterior=contextoAviso;
+  contextoAviso=null;
+  if(anterior&&anterior.state!=="closed")anterior.close().catch(()=>{});
+}
+function reproducirAviso(){
+  if(!sonidoActivo||contextoAviso?.state!=="running"||document.hidden)return false;
+  try{
+    const inicio=contextoAviso.currentTime+.025;
+    // Pulsos breves de frecuencia alterna, diseñados para distinguir una solicitud nueva.
+    for(const [desfase,frecuencia,duracion] of [[0,720,.15],[.20,990,.17],[.46,850,.24],[.88,720,.13],[1.06,990,.17]]){
+      const oscilador=contextoAviso.createOscillator();
+      const volumen=contextoAviso.createGain();
+      const t=inicio+desfase;
+      oscilador.type="sine";
+      oscilador.frequency.value=frecuencia;
+      volumen.gain.setValueAtTime(0,t);
+      volumen.gain.linearRampToValueAtTime(.18,t+.018);
+      volumen.gain.linearRampToValueAtTime(0,t+duracion);
+      oscilador.connect(volumen);
+      volumen.connect(contextoAviso.destination);
+      oscilador.start(t);
+      oscilador.stop(t+duracion+.02);
+      oscilador.onended=()=>{oscilador.disconnect();volumen.disconnect();};
+    }
+    return true;
+  }catch(error){console.warn("Aviso sonoro",error);return false;}
+}
+botonSonido.addEventListener("click",async()=>{
+  if(auth.currentUser?.uid!==uid||activandoSonido)return;
+  if(sonidoActivo){
+    sonidoActivo=false;
+    mostrarEstadoSonido("Sonido desactivado. Las solicitudes y notificaciones siguen llegando.");
+    cerrarContextoAviso();
+    return;
+  }
+  activandoSonido=true;
+  botonSonido.disabled=true;
+  try{
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!Audio)throw new Error("Audio no disponible");
+    contextoAviso=contextoAviso||new Audio();
+    await contextoAviso.resume();
+    if(auth.currentUser?.uid!==uid||contextoAviso.state!=="running")throw new Error("Audio no activo");
+    sonidoActivo=true;
+    if(!reproducirAviso())throw new Error("No fue posible emitir el tono");
+    mostrarEstadoSonido("Sonido activado. Escucharás el aviso al recibir un viaje nuevo.");
+  }catch(error){
+    sonidoActivo=false;
+    cerrarContextoAviso();
+    mostrarEstadoSonido("No se pudo activar el sonido. Toca el botón para volver a intentarlo.");
+  }finally{activandoSonido=false;botonSonido.disabled=false;}
+});
+function revisarSolicitudesNuevas(datos){
+  // Las instantáneas de caché y cambios locales no deben provocar alarmas.
+  if(datos.metadata.fromCache||datos.metadata.hasPendingWrites)return;
+  const pendientes=new Set(datos.docs.filter(v=>v.data().estado==="pendiente").map(v=>v.id));
+  const nuevas=solicitudesObservadas!==null&&[...pendientes].some(id=>!solicitudesObservadas.has(id));
+  solicitudesObservadas=pendientes;
+  if(!nuevas||!sonidoActivo||document.hidden)return;
+  if(!reproducirAviso()){
+    sonidoActivo=false;
+    cerrarContextoAviso();
+    mostrarEstadoSonido("Nueva solicitud. Toca ACTIVAR Y PROBAR SONIDO para reactivar el audio.");
+  }
+}
 const estadosGPS=["aceptado","llegado","iniciado"];
 let idsActivos=[];
 let gpsId=null;
@@ -403,8 +481,14 @@ el("estado").textContent="Error: "+error.code;
 
 onAuthStateChanged(auth,usuario=>{
 if(cancelar){cancelar();cancelar=null;}
+solicitudesObservadas=null;
 
 const autorizado=usuario && usuario.uid===uid;
+if(!autorizado){
+  sonidoActivo=false;
+  mostrarEstadoSonido("Actívalo para escuchar nuevas solicitudes mientras el panel esté abierto.");
+  cerrarContextoAviso();
+}
 
 el("acceso").hidden=!!autorizado;
 el("panel").hidden=!autorizado;
@@ -438,6 +522,7 @@ disponible?"verde":"rojo";
 
 function cargarViajes(){
 cancelar=onSnapshot(collection(db,"viajes"),{includeMetadataChanges:true},datos=>{
+revisarSolicitudesNuevas(datos);
 const lista=el("viajes");
 lista.replaceChildren();
 datosViajes.clear();
