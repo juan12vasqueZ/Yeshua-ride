@@ -193,21 +193,23 @@ function reproducirAviso(){
   if(!sonidoActivo||contextoAviso?.state!=="running"||document.hidden)return false;
   try{
     const inicio=contextoAviso.currentTime+.025;
-    // Pulsos breves de frecuencia alterna, diseñados para distinguir una solicitud nueva.
-    for(const [desfase,frecuencia,duracion] of [[0,720,.15],[.20,990,.17],[.46,850,.24],[.88,720,.13],[1.06,990,.17]]){
-      const oscilador=contextoAviso.createOscillator();
-      const volumen=contextoAviso.createGain();
+    // Campanilla propia de Yeshua: dos pulsos cálidos, sin pitidos estridentes.
+    for(const [desfase,frecuencia,duracion] of [[0,580,.42],[.31,740,.58]]){
       const t=inicio+desfase;
-      oscilador.type="sine";
-      oscilador.frequency.value=frecuencia;
-      volumen.gain.setValueAtTime(0,t);
-      volumen.gain.linearRampToValueAtTime(.18,t+.018);
-      volumen.gain.linearRampToValueAtTime(0,t+duracion);
-      oscilador.connect(volumen);
-      volumen.connect(contextoAviso.destination);
-      oscilador.start(t);
-      oscilador.stop(t+duracion+.02);
-      oscilador.onended=()=>{oscilador.disconnect();volumen.disconnect();};
+      for(const [multiplo,nivel,cola] of [[1,.20,duracion],[2,.031,duracion*.58],[2.73,.009,duracion*.34]]){
+        const tono=contextoAviso.createOscillator();
+        const envolvente=contextoAviso.createGain();
+        tono.type="sine";
+        tono.frequency.value=frecuencia*multiplo;
+        envolvente.gain.setValueAtTime(.0001,t);
+        envolvente.gain.exponentialRampToValueAtTime(nivel,t+.034);
+        envolvente.gain.exponentialRampToValueAtTime(.0001,t+cola);
+        tono.connect(envolvente);
+        envolvente.connect(contextoAviso.destination);
+        tono.start(t);
+        tono.stop(t+cola+.025);
+        tono.onended=()=>{tono.disconnect();envolvente.disconnect();};
+      }
     }
     return true;
   }catch(error){console.warn("Aviso sonoro",error);return false;}
